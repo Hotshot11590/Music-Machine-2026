@@ -6,14 +6,14 @@
   Every note is played twice, the second copy slightly out of tune,
   which is what makes a piano sound honky-tonk.
 
-  Before you run it:
+  What I did before I ran it (and it worked):
   1. Install the Sound library (same as the joystick starter).
   2. Put one clean piano note in this sketch's data folder, named piano_D4.wav.
      Every other note is made by changing its playback speed.
   3. Upload piano_board_v2.ino. Close the Arduino Serial Monitor.
 
-  Keys (test without the board):
-  1 to 7   play chords 0 to 6
+      Keys (test without the board):
+      1 to 7   play chords 0 to 6
 */
 
 import processing.serial.*;
@@ -23,7 +23,7 @@ import processing.sound.*;
 String  PORT_MATCH = "";             // leave "" to search automatically
 int     BAUD       = 115200;
 String  NOTE_FILE  = "piano_D4.aiff"; // one piano note, recorded at D4
-float   DETUNE     = 1.007;          // the out-of-tune copy. Try 1.004 to 1.012
+float   DETUNE     = 1.007;          // the out-of-tune copy
 float   MAIN_VOL   = 0.6;
 float   DETUNE_VOL = 0.4;
 // ------------------------------
