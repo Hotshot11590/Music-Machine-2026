@@ -6,7 +6,12 @@ stay exactly as they are: your sketch still plays your sound. One extra tab also
 Machine every time you play a note, over the classroom Wi-Fi.
 
 No library to install, and no IP address to type: the tab broadcasts to the whole Wi-Fi network,
-and the Music Machine picks it up.
+and the Music Machine picks it up. A badge in the bottom-right corner of your sketch window turns
+**green** when the Music Machine answers (orange blinking = still looking, red = wrong instrument id).
+
+> **The main way is now the boards themselves on Wi-Fi, no laptop needed.** See `TEST_DAY.md` and
+> `MusicMachine_Boards/`. This laptop route is the backup, and it works at the same time: if both are
+> running for an instrument, the board's notes count and the laptop makes the sound.
 
 ## The quick way: run your ready copy
 

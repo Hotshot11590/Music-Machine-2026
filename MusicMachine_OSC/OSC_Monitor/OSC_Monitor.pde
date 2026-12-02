@@ -32,7 +32,8 @@ void setup() {
           try {
             DatagramPacket p = new DatagramPacket(buf, buf.length);
             socket.receive(p);
-            handle(ByteBuffer.wrap(p.getData(), 0, p.getLength()), p.getAddress().getHostAddress());
+            String id = handle(ByteBuffer.wrap(p.getData(), 0, p.getLength()), p.getAddress().getHostAddress());
+            if (id != null) welcome(socket, p.getAddress(), p.getPort(), id);
           } catch (Exception e) {
             println("bad packet: " + e);
           }
@@ -47,7 +48,23 @@ void setup() {
   println(status);
 }
 
-synchronized void handle(ByteBuffer b, String from) {
+// Answers a hello like the Music Machine does, so the sketch's badge (or the board) shows connected.
+void welcome(DatagramSocket socket, InetAddress dest, int port, String id) {
+  try {
+    ByteBuffer b = ByteBuffer.allocate(256);
+    String[] parts = { "/mm/welcome", ",ss", id + " (monitor)", "OSC Monitor" };
+    for (String s : parts) {
+      byte[] bytes = s.getBytes("UTF-8");
+      b.put(bytes);
+      for (int i = 0; i < 4 - bytes.length % 4; i++) b.put((byte) 0);
+    }
+    socket.send(new DatagramPacket(b.array(), b.position(), dest, port));
+  } catch (Exception e) {
+  }
+}
+
+// Returns the instrument id when the message was a hello (so it gets answered), else null.
+synchronized String handle(ByteBuffer b, String from) {
   String address = readString(b);
   String types = readString(b);
   StringBuilder args = new StringBuilder();
@@ -65,7 +82,7 @@ synchronized void handle(ByteBuffer b, String from) {
   String[] parts = split(address, '/');   // "", "mm", id, what
   if (parts.length != 4 || !parts[1].equals("mm")) {
     addLog(from + "  (not Music Machine)  " + address + args);
-    return;
+    return null;
   }
   Instrument ins = instruments.get(parts[2]);
   if (ins == null) {
@@ -75,15 +92,17 @@ synchronized void handle(ByteBuffer b, String from) {
   }
   ins.lastSeen = millis();
   if (parts[3].equals("hello") && values.size() > 0) {
-    ins.player = values.get(0) + "";
-  } else {
-    if (parts[3].equals("hit")) {
-      ins.lastHit = millis();
-      ins.hits++;
-    }
-    ins.lastText = parts[3] + args;
-    addLog(from + "  " + address + args);
+    boolean board = values.size() > 1 && "board".equals(values.get(1));
+    ins.player = values.get(0) + (board ? "  (board on Wi-Fi, " + from + ")" : "  (laptop, " + from + ")");
+    return ins.id;
   }
+  if (parts[3].equals("hit")) {
+    ins.lastHit = millis();
+    ins.hits++;
+  }
+  ins.lastText = parts[3] + args;
+  addLog(from + "  " + address + args);
+  return null;
 }
 
 void addLog(String s) {
