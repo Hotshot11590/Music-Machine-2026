@@ -2,44 +2,66 @@
 
 The Music Machine is an Unreal program on one computer. It plays Rainbow Road, shows the notes coming
 for every instrument (like Guitar Hero), and scores your hits. Your board and your Processing sketch
-stay exactly as they are: your sketch still plays your sound. You add **one tab** that also tells
-the Music Machine every time you play a note, over the classroom Wi-Fi.
+stay exactly as they are: your sketch still plays your sound. One extra tab also tells the Music
+Machine every time you play a note, over the classroom Wi-Fi.
 
-No library to install.
+No library to install, and no IP address to type: the tab broadcasts to the whole Wi-Fi network,
+and the Music Machine picks it up.
 
-## Steps (about 10 minutes)
+## The quick way: run your ready copy
+
+`Ready/` has a copy of each sketch with the tab already added and set up. Open yours in Processing,
+plug in your board and press Run. Your name shows up on the Music Machine screen with a green dot.
+
+| Student | Ready sketch | `MM_INSTRUMENT` | Lanes |
+|---|---|---|---|
+| Marcus Briggans | `Ready/Briggans_Marcus_touch_kit_v3` | `drums` | 0 crash, 1 open hat, 2 high tom, 3 low tom |
+| Cory Cantrell | `Ready/Cantrell_BassSynth_V2` | `bass` | 0 to 7 = button combo (chord) |
+| Audreen Fune | `Ready/fune_audreen_lightsound_v2` | `lights` | 0, 1, 2 = sensor 1, 2, 3 |
+| Marcus Gates | `Ready/Gates_Marcus_Processing` | `theremin` | 0 (one lane, pitch comes from distance) |
+| Maple Groves | `Ready/groves_maple_piano_sheet_v2` | `piano` | 0 to 6 = chord buttons |
+| Tyler Lin | `Ready/Lin_Tyler_ViolaSheet_v1` | `viola` | 0 (one lane, pitch comes from the part) |
+| Valery Salazar | `Ready/Salazar_Valery_ViolinSheet` | `violin` | 0 to 3 = G, D, A, E string |
+| Romell McKenzie | `Ready/Mckenzie_Romell_Shaker` | `shaker` | 0 = ONE (shake), 1 = TWO (shake + button) |
+| (open seat) | `OSC_Test_Sender` | `player9` | the Guitar lane, for anyone |
+
+Every line the ready copies add is marked `// MM`, so you can see exactly what changed. If you
+change your own sketch later, copy those lines over again (or ask the integrator to rebuild the
+ready copies: `bash MusicMachine_OSC/Ready/make_ready.sh` remakes them all from the latest sketches).
+
+Things the ready copies also fix:
+
+- **Windows**: sketches that only looked for Mac ports (`/dev/cu...`) now also find COM ports.
+- **Marcus Gates**: `portIndex = 3` only fit one Mac and stopped the sketch when no board was there.
+  It now uses the last port if there are fewer than 4, and keeps running without a board.
+- **Valery Salazar**: the v4 board sends `D,b0,b1,b2,b3,slider,distCm`, but the sketch read the
+  first two numbers as `distCm,buttons`, so the strings and the hand distance were wrong. The ready
+  copy reads the board's format (999 = no hand).
+- **Maple Groves**: `piano_D4.aiff` isn't in the repo. If it's missing from `data/`, the ready copy
+  makes a simple stand-in piano note so the sketch still runs. Put your recording in `data/` to use it.
+- **Marcus Briggans**: the drum samples are in `data/` so Processing finds them.
+- **Romell McKenzie**: the shaker used a p5.js page, and a browser can't send to the Music Machine.
+  `Mckenzie_Romell_Shaker` is a Processing version: it reads ONE/TWO from the same board and plays
+  `Shaker_One_Note.wav` / `Shaker_Two_Note.wav` from `data/` (or a made-up shaker sound without them).
+  Keys 1 and 2 test it without the board.
+
+## The long way: add the tab to your own sketch
 
 1. Copy `MusicMachineOSC.pde` from this folder into **your sketch folder**. Reopen the sketch and you'll see a new tab.
-2. In that tab, change the settings:
-   - `MM_INSTRUMENT`: your id from the table below
-   - `MM_PLAYER`: your name
-   - `MM_HOST`: the IP address of the Music Machine computer (it's shown on the big screen; for now ask the integrator)
+2. In that tab, set `MM_INSTRUMENT` (your id from the table above) and `MM_PLAYER` (your name).
 3. Add `mmSetup();` as the **last line of your `setup()`**.
 4. Add the `mmHit(...)` line (and `mmRelease(...)` if you hold notes) where your section below says.
 5. Run your sketch and play. The console prints `mm hit lane ...` for every note.
-6. To check that it arrives, run `OSC_Monitor` on the Music Machine computer. Your instrument shows up as a row and flashes on every hit.
 
 ### What the numbers mean
 
 `mmHit(lane, midiNote, velocity)`
 
-- **lane**: which button, pad or string (0, 1, 2 ...). This is the lane your notes fall down on screen.
+- **lane**: which button, pad or string (0, 1, 2 ...).
 - **midiNote**: the pitch as a MIDI number (60 = middle C). Use `-1` if your instrument has no pitch.
 - **velocity**: how hard you played, from 0.0 to 1.0. Use `1.0` if you don't measure it.
 
 `mmRelease(lane)`: the note on that lane stopped. Only for instruments that hold notes.
-
-## Instrument ids and where to add the line
-
-| Student | `MM_INSTRUMENT` | Lanes |
-|---|---|---|
-| Marcus Briggans | `drums` | 0 crash, 1 open hat, 2 high tom, 3 low tom |
-| Cory Cantrell | `bass` | 0 E string, 1 A string, 2 D string |
-| Audreen Fune | `lights` | 0, 1, 2 = sensor 1, 2, 3 |
-| Marcus Gates | `theremin` | 0 (one lane, pitch comes from distance) |
-| Maple Groves | `piano` | 0 to 6 = chord buttons |
-| Tyler Lin | `viola` | 0 (one lane, pitch comes from the part) |
-| (not in the repo yet) | ask the integrator | |
 
 ### Marcus Briggans (drums): `Briggans_Marcus_touch_kit_v3.pde`
 
@@ -59,15 +81,15 @@ becomes
 When playing with the Music Machine, **don't start your own groove**: the Music Machine plays the backing track.
 Kick, snare and closed hi-hat aren't pads yet, so they aren't scored.
 
-### Cory Cantrell (bass): `Cantrell_Cory_BassSynth.pde`
+### Cory Cantrell (bass): `Cantrell_BassSynth_V2.pde`
 
-In `pluckString()`, after `note.play();` add:
+In `play()`, after `s.play();` add:
 ```java
-  mmHit(s, OPEN_MIDI[s] + f, velocity / 127.0);
+  mmHit(chord, CHORD_ROOT[chord], velocity / 127.0);
 ```
-Optional, so hammer-ons count as notes too: in `hammer()`, after `note.play();` add:
+On Windows, `connect()` only looks for `/dev/cu.` ports. Before `if (portName.isEmpty()) {` add:
 ```java
-  mmHit(s, OPEN_MIDI[s] + f, 0.6);
+  if (portName.isEmpty()) for (String p : ports) if (p.startsWith("COM")) portName = p;
 ```
 
 ### Audreen Fune (lights): `fune_audreen_lightsound_v2.pde`
@@ -117,15 +139,36 @@ In `setButtonsHeld()`, inside the `if (buttonsHeld && !held)` line, send the rel
     if (buttonsHeld && !held) { allUpTime = now; mmRelease(0); }
 ```
 
+### Valery Salazar (violin): `Salazar_Valery_ViolinSheet`
+
+Give the file a `.pde` ending (`Salazar_Valery_ViolinSheet.pde`, in a folder with the same name) so
+Processing can open it. Next to `boolean snap = true;` add:
+```java
+boolean[] mmWasBowed = new boolean[4];
+```
+In `draw()`, right after `boolean on = bowed(s) && !calibrating;` add:
+```java
+    if (on && !mmWasBowed[s]) mmHit(s, round(stringMidi(s)), 1.0);
+    if (!on && mmWasBowed[s]) mmRelease(s);
+    mmWasBowed[s] = on;
+```
+Also fix `serialEvent()` to read the v4 board's `D,b0,b1,b2,b3,slider,distCm` line (see the ready copy).
+
+### Romell McKenzie (shaker)
+
+Use `Ready/Mckenzie_Romell_Shaker`. It calls `mmHit(0, -1, 1.0)` for ONE and `mmHit(1, -1, 1.0)` for TWO.
+
 ## Testing without a board
 
 - `OSC_Test_Sender`: a pretend instrument. Keys 1 to 9 send hits on lanes 0 to 8. Change `MM_INSTRUMENT` in its tab to pretend to be anyone.
-- `OSC_Monitor`: run it on the Music Machine computer (with Unreal closed). It shows each instrument, whether it's connected (green dot), and every hit. The top line shows the computer's IP address. That's what goes in everyone's `MM_HOST`.
+- `OSC_Monitor`: run it on the Music Machine computer (with Unreal closed). It shows each instrument, whether it's connected (green dot), and every hit.
+- On the Music Machine itself, the band list on the right shows a green dot for each instrument it hears.
 
-If nothing shows up on the monitor:
+If your instrument doesn't show up:
 - Both computers must be on the **same Wi-Fi**. Some school networks block computers from talking to each other ("client isolation"). If so, use a phone hotspot or a separate router.
+- Some networks also block broadcast. Then set `MM_HOST` in the tab to the IP shown at the top right of the Music Machine screen (`SEND TO ...`).
 - On Windows, allow Processing (Java) through the firewall the first time it asks, on both computers.
-- Double-check `MM_HOST` and that `mmSetup();` is in `setup()`.
+- Check that `mmSetup();` is in `setup()`. When the sketch starts, the console prints `Music Machine: sending ...`.
 
 ## The messages (for the Unreal side)
 

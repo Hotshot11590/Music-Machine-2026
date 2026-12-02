@@ -22,7 +22,10 @@ import java.nio.charset.StandardCharsets;
 // ---------- SETTINGS ----------
 String  MM_INSTRUMENT = "test";          // your instrument id from OSC_GUIDE.md (lowercase, no spaces)
 String  MM_PLAYER     = "Your Name";     // your name, shown on the big screen
-String  MM_HOST       = "127.0.0.1";     // IP address of the Unreal computer (127.0.0.1 = this computer)
+// IP address of the Unreal computer. "255.255.255.255" (broadcast) finds it on the same Wi-Fi with
+// no setup; if your network blocks that, put the IP shown on the Music Machine screen here.
+// Use "127.0.0.1" if Unreal runs on this same computer.
+String  MM_HOST       = "255.255.255.255";
 int     MM_PORT       = 8000;            // Unreal listens on this port
 boolean MM_PRINT      = true;            // print each hit/release in the console
 // ------------------------------
@@ -34,6 +37,7 @@ String         mmStatus = "Music Machine: not started (call mmSetup() in setup)"
 void mmSetup() {
   try {
     mmSocket  = new DatagramSocket();
+    mmSocket.setBroadcast(true);
     mmAddress = InetAddress.getByName(MM_HOST);
   } catch (Exception e) {
     mmSocket = null;
