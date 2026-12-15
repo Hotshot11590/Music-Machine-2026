@@ -24,25 +24,42 @@ Say '  MUSIC MACHINE - getting ready' 'Cyan'
 Say ''
 
 # ---------------------------------------------------------------- 1. firewall
-netsh advfirewall firewall show rule name="$RuleName" *> $null
-if ($LASTEXITCODE -eq 0) {
+# Two things are needed: the port open, and the game itself not blocked. Windows adds its own "block" rules for a game
+# when someone closes its firewall question without answering, and those win over any "allow" rule.
+$GameExe = Join-Path $Root 'MusicMachine\Binaries\Win64\MusicMachine.exe'
+function Test-Firewall {
+  $port = $false; $allowed = $false; $blocked = $false
+  foreach ($r in (New-Object -ComObject HNetCfg.FwPolicy2).Rules) {
+    if ($r.Name -eq $RuleName -and $r.Enabled -and $r.Action -eq 1) { $port = $true }
+    elseif ($r.ApplicationName -eq $GameExe -and $r.Enabled -and $r.Direction -eq 1) { if ($r.Action -eq 1) { $allowed = $true } else { $blocked = $true } }
+  }
+  $port -and $allowed -and -not $blocked
+}
+$open = $false
+try { $open = Test-Firewall } catch { }
+if ($open) {
   Good 'Firewall lets the boards in'
 } elseif ($CheckOnly) {
-  Bad 'Firewall rule missing (would ask for admin to add it)'
+  Bad 'Firewall rules missing (would ask for admin to add them)'
 } else {
   Say '  Letting the boards through Windows Firewall - click YES on the next box...'
-  try {
-    Start-Process netsh -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList "advfirewall firewall add rule name=`"$RuleName`" dir=in action=allow protocol=UDP localport=$Port profile=any"
-  } catch { }
-  netsh advfirewall firewall show rule name="$RuleName" *> $null
-  if ($LASTEXITCODE -eq 0) { Good 'Firewall lets the boards in' }
+  $fw = 'netsh advfirewall firewall'
+  $do = "$fw delete rule name=all dir=in program=`"$GameExe`" & $fw delete rule name=`"$RuleName`" & " +
+        "$fw add rule name=`"$RuleName`" dir=in action=allow protocol=UDP localport=$Port profile=any & " +
+        "$fw add rule name=`"Music Machine (game)`" dir=in action=allow program=`"$GameExe`" profile=any"
+  try { Start-Process cmd.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList "/s /c `"$do`"" } catch { }
+  try { $open = Test-Firewall } catch { }
+  if ($open) { Good 'Firewall lets the boards in' }
   else { Bad 'Firewall not changed. If Windows asks later, tick Private AND Public and click Allow.' }
 }
 
 # ---------------------------------------------------------------- 2. Wi-Fi
 function Get-CurrentSsid {
   $line = netsh wlan show interfaces | Select-String '^\s+SSID\s+:\s+(.+)$' | Select-Object -First 1
-  if ($line) { $line.Matches[0].Groups[1].Value.Trim() } else { '' }
+  if ($line) { return $line.Matches[0].Groups[1].Value.Trim() }
+  # newer Windows hides the name from programs without location permission: the connection has the same name (maybe with a number)
+  $name = Get-NetConnectionProfile -ErrorAction SilentlyContinue | Where-Object { $_.Name -match "^$([regex]::Escape($WifiName))( \d+)?$" } | Select-Object -First 1
+  if ($name) { $WifiName } else { '' }
 }
 
 function Start-MusicHotspot {
@@ -107,13 +124,14 @@ if ($ssid -eq $WifiName) {
 Say ''
 if ($CheckOnly) { exit 0 }
 $exe = Join-Path $Root 'MusicMachine.exe'
+if (-not (Test-Path $exe)) { $exe = $GameExe }
 
 # Instrument lanes and names (3 viola lanes: Low, Mid, High; the lights instrument is called GLOCK). The game
 # tries to delete its copy when it closes, so it is put back every time and marked read-only: that way it is
 # still there if someone opens MusicMachine.exe directly. To go back to the original lanes, delete
 # Setup\InstrumentLanes.ini and MusicMachine\Saved\Config\Windows\Game.ini.
 $lanes = if ($GameIni) { $GameIni } else { Join-Path $PSScriptRoot 'InstrumentLanes.ini' }
-if (Test-Path $lanes) {
+if ((Test-Path $lanes) -and -not ($SetupOnly -and -not $GameIni)) {   # the start menu puts its own settings in place
   try {
     $configDir = Join-Path $Root 'MusicMachine\Saved\Config\Windows'
     New-Item -ItemType Directory -Force $configDir -ErrorAction Stop | Out-Null

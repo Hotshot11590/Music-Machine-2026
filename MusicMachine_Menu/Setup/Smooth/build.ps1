@@ -28,12 +28,12 @@ Push-Location $work
 try {
   Remove-Item d3d11.dll, *.inc, shaders.h -ErrorAction SilentlyContinue
   # the glow's shaders, compiled into shaders.h
-  $fx = 'VS:vs_5_0', 'Bright:ps_5_0', 'BlurX:ps_5_0', 'BlurY:ps_5_0', 'Final:ps_5_0' | ForEach-Object { $n, $p = $_.Split(':')
+  $fx = 'VS:vs_5_0', 'Bright:ps_5_0', 'BlurX:ps_5_0', 'BlurY:ps_5_0', 'Final:ps_5_0', 'Night:ps_5_0' | ForEach-Object { $n, $p = $_.Split(':')
     "fxc /nologo /O3 /T $p /E $n /Vn g_$n /Fh $n.inc `"$here\glow.hlsl`" >nul" }
   ("@call `"$vcvars`" x64 >nul 2>nul`r`n" + (($fx | ForEach-Object { "@$_" }) -join "`r`n")) | Set-Content fx.bat -Encoding ascii
   cmd /c '.\fx.bat' | Out-Host
-  Get-Content VS.inc, Bright.inc, BlurX.inc, BlurY.inc, Final.inc | Set-Content shaders.h -Encoding ascii
-  cmd /c "call `"$vcvars`" x64 >nul 2>nul & ml64 /nologo /c exports.asm && cl /nologo /LD /O2 /MT /EHsc /W3 /I. `"$here\smooth.cpp`" names.cpp exports.obj /Fe:d3d11.dll /link /DEF:d3d11.def" | Out-Host
+  Get-Content VS.inc, Bright.inc, BlurX.inc, BlurY.inc, Final.inc, Night.inc | Set-Content shaders.h -Encoding ascii
+  cmd /c "call `"$vcvars`" x64 >nul 2>nul & ml64 /nologo /c exports.asm && cl /nologo /LD /O2 /MT /EHsc /W3 /I. `"$here\smooth.cpp`" names.cpp exports.obj /Fe:d3d11.dll /link /DEF:d3d11.def user32.lib" | Out-Host
   if (-not (Test-Path d3d11.dll)) { throw 'build failed' }
 } finally { Pop-Location }
 Copy-Item "$work\d3d11.dll" $out -Force

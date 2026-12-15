@@ -1,4 +1,4 @@
-# Builds the start menu: Setup\Menu\MusicMachineMenu.cs -> "Start Music Machine.exe" in the Music Machine folder.
+# Builds the start menu: Setup\Menu\*.cs -> "Start Music Machine.exe" in the Music Machine folder.
 # Needs Visual Studio 2022's C# compiler (Roslyn) and the .NET Framework 4.8 reference assemblies; the finished exe
 # only needs .NET Framework 4.8, which every Windows 10/11 laptop has.
 $ErrorActionPreference = 'Stop'
@@ -51,11 +51,20 @@ if (-not (Test-Path $icon)) {
   $w.Close()
 }
 
+# ---- the fonts, packed inside the exe (WPF finds them at pack://application:,,,/fonts/)
+Add-Type -AssemblyName System.Drawing
+$packed = Join-Path $env:TEMP "mm_menu.g.resources"
+$rw = New-Object System.Resources.ResourceWriter $packed
+Get-ChildItem (Join-Path $menu "Fonts") -Filter *.ttf | ForEach-Object {
+  $rw.AddResource("fonts/" + $_.Name.ToLowerInvariant(), (New-Object System.IO.MemoryStream (,[System.IO.File]::ReadAllBytes($_.FullName))))
+}
+$rw.Close()
+
 # ---- compile
 $csc = 'C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\Roslyn\csc.exe'
 $ref = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8'
 $refs = 'mscorlib', 'System', 'System.Core', 'System.Xaml', 'WindowsBase', 'PresentationCore', 'PresentationFramework', 'System.Drawing', 'System.Windows.Forms' |
   ForEach-Object { "-reference:`"$ref\$_.dll`"" }
-& $csc -nologo -noconfig -nostdlib -target:winexe -platform:anycpu -optimize+ -langversion:7.3 "-out:$out" "-win32icon:$icon" "-win32manifest:$(Join-Path $menu 'app.manifest')" @refs (Join-Path $menu 'MusicMachineMenu.cs')
+& $csc -nologo -noconfig -nostdlib -target:winexe -platform:anycpu -optimize+ -langversion:7.3 "-out:$out" "-win32icon:$icon" "-win32manifest:$(Join-Path $menu 'app.manifest')" @refs "-resource:$packed,Start Music Machine.g.resources" (Get-ChildItem $menu -Filter *.cs | ForEach-Object { $_.FullName })
 if ($LASTEXITCODE -ne 0) { throw "build failed" }
 "built $out"

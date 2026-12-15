@@ -48,3 +48,6 @@ float4 Final(V i) : SV_Target
     c += (frac(sin(dot(i.p.xy, float2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
     return float4(c, src.a);
 }
+
+// the colour the picture fades from and to: the same as the menu's (Curtain in MusicMachineMenu.cs)
+float4 Night(V i) : SV_Target { return float4(7 / 255.0, 6 / 255.0, 26 / 255.0, 1); }
