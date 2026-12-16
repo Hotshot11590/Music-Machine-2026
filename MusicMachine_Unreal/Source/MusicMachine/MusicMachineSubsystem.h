@@ -69,6 +69,15 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Music Machine")
 	int32 FindColumn(FName Instrument) const;
 
+	/**
+	 * Keyboard practice: play one instrument on the computer keyboard, no board needed. On Windows the
+	 * start menu does this, so there it's only on with -mmpractice; everywhere else the game does it.
+	 */
+	static bool HasPractice();
+	/** The column the keyboard plays, or INDEX_NONE. */
+	int32 GetPracticeColumn() const { return PracticeColumn; }
+	void SetPracticeColumn(int32 Column);
+
 	/** Music on/off (M key). */
 	UFUNCTION(BlueprintCallable, Category = "Music Machine")
 	void ToggleMusic();
@@ -152,6 +161,7 @@ private:
 	bool bMusicOpenPending = false;    // LoadSong ran; open the music on the next Tick
 	bool bMusicEnabled = true;     // M key
 	bool bMusicPlaying = false;
+	int32 PracticeColumn = INDEX_NONE;
 
 	TArray<float> BeatTimes;
 	float Lookahead = 4.f;

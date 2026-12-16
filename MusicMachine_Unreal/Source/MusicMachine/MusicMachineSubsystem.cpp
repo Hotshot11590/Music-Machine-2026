@@ -504,8 +504,48 @@ void UMusicMachineSubsystem::AdjustLookahead(float Factor)
 	Lookahead = FMath::Clamp(Lookahead * Factor, 1.5f, 10.f);
 }
 
+bool UMusicMachineSubsystem::HasPractice()
+{
+#if PLATFORM_WINDOWS
+	static const bool bOn = FParse::Param(FCommandLine::Get(), TEXT("mmpractice"));
+	return bOn;
+#else
+	return true;
+#endif
+}
+
+void UMusicMachineSubsystem::SetPracticeColumn(int32 Column)
+{
+	const double Now = FPlatformTime::Seconds();
+	if (States.IsValidIndex(PracticeColumn))
+	{
+		// Let go of everything, and free the column unless a real board is on it too.
+		FMMInstrumentState& Old = States[PracticeColumn];
+		Old.HeldLanes = 0;
+		Old.bHeld = false;
+		if (!Old.IsBoardOnline(Now) && !Old.IsSketchOnline(Now))
+		{
+			Old.LastSeen = -1e9;
+			Old.ConnectedTime = -1e9;
+			Old.PlayerName.Reset();
+		}
+	}
+	PracticeColumn = States.IsValidIndex(Column) ? Column : INDEX_NONE;
+	if (PracticeColumn != INDEX_NONE)
+	{
+		FMMInstrumentState& State = States[PracticeColumn];
+		State.PlayerName = TEXT("Keyboard");
+		State.LastSeen = Now;
+		State.ConnectedTime = Now;
+	}
+}
+
 void UMusicMachineSubsystem::Tick(float DeltaTime)
 {
+	if (States.IsValidIndex(PracticeColumn))
+	{
+		States[PracticeColumn].LastSeen = FPlatformTime::Seconds();  // the keyboard never drops out
+	}
 	if (bMusicOpenPending && Music)
 	{
 		bMusicOpenPending = false;

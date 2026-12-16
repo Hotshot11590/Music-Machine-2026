@@ -87,26 +87,45 @@ void AMusicMachineHUD::UpdateLocalIp()
 {
 	ISocketSubsystem* Sockets = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
 	if (!Sockets) return;
-	// Windows' Mobile hotspot is always 192.168.137.1: when it's on, that's where the boards and
-	// laptops on the MusicMachine Wi-Fi can reach this computer, so show that one.
+	// When this computer shares the MusicMachine Wi-Fi itself, the boards and laptops on it reach it at
+	// that network's address, so show that one. Windows' Mobile hotspot is always 192.168.137.1, and a
+	// Mac's Internet Sharing 192.168.2.1.
 	TArray<TSharedPtr<FInternetAddr>> Addresses;
+	FString FirstIp4;
 	if (Sockets->GetLocalAdapterAddresses(Addresses))
 	{
 		for (const TSharedPtr<FInternetAddr>& A : Addresses)
 		{
 			const FString Ip = A.IsValid() ? A->ToString(false) : FString();
-			if (Ip.StartsWith(TEXT("192.168.137.")))
+#if PLATFORM_MAC
+			const bool bShared = Ip == TEXT("192.168.2.1");
+#else
+			const bool bShared = Ip.StartsWith(TEXT("192.168.137."));
+#endif
+			if (bShared)
 			{
 				LocalIp = Ip;
 				bLocalIpIsHotspot = true;
 				return;
 			}
+			if (FirstIp4.IsEmpty() && Ip.Contains(TEXT(".")) && !Ip.Contains(TEXT(":")) && !Ip.StartsWith(TEXT("169.254.")))
+			{
+				FirstIp4 = Ip;
+			}
 		}
 	}
+	bLocalIpIsHotspot = false;
+#if PLATFORM_MAC
+	// A Mac lists its IPv6 addresses too, and the boards can't use those.
+	if (!FirstIp4.IsEmpty())
+	{
+		LocalIp = FirstIp4;
+		return;
+	}
+#endif
 	bool bCanBindAll = false;
 	const TSharedRef<FInternetAddr> Host = Sockets->GetLocalHostAddr(*GLog, bCanBindAll);
 	LocalIp = Host->ToString(false);
-	bLocalIpIsHotspot = false;
 }
 
 void AMusicMachineHUD::BeginPlay()
@@ -630,6 +649,13 @@ void AMusicMachineHUD::DrawStrikers(UMusicMachineSubsystem& MM, const FHighway& 
 				Tile(GlowTex, Pos, Size * 2.2f, WithAlpha(Col, 0.8f * Press), true);
 			}
 			Tile(RingTex, Pos, Size, WithAlpha(FMath::Lerp(Col * 0.6f, White, 0.35f * Press), 1.f));
+			if (c == MM.GetPracticeColumn() && Sub < 7)
+			{
+				// Keyboard practice: the key for this lane, inside its striker
+				const float KeySize = FMath::Clamp(Size.Y * 0.62f, 10.f, 22.f);
+				FlushShapes();
+				Text(FString(TEXT("ASDFGHJ")).Mid(Sub, 1), Pos.X, Pos.Y - KeySize * 0.62f, KeySize, White, EAlign::Center, true, 0.f, 1.f);
+			}
 
 			const bool bThisLane = (JudgedMask & (1u << Sub)) != 0;
 			if (bMissFx && bThisLane)
@@ -763,7 +789,8 @@ void AMusicMachineHUD::DrawRightPanel(UMusicMachineSubsystem& MM, float X, float
 	Text(TEXT("-  slower    =  faster"), X + W, RY, 11.f, Dim, EAlign::Right, false, 0.f, 0.f);
 	RY += 30.f;
 	Text(TEXT("SPACE start / stop    R restart"), X, RY, 11.f, Dim, EAlign::Left, false, 0.f, 0.f);
-	Text(TEXT("T tracks    1-9 test an instrument"), X, RY + 16.f, 11.f, Dim, EAlign::Left, false, 0.f, 0.f);
+	Text(UMusicMachineSubsystem::HasPractice() ? TEXT("T tracks    TAB practice on the keyboard") : TEXT("T tracks    1-9 test an instrument"),
+		X, RY + 16.f, 11.f, Dim, EAlign::Left, false, 0.f, 0.f);
 	FlushShapes();
 }
 
@@ -887,7 +914,24 @@ void AMusicMachineHUD::DrawOverlay(UMusicMachineSubsystem& MM, float W, float H,
 		Text(S->SongArtist.ToUpper(), W * 0.5f, H * 0.30f + 86.f, 18.f, Dim, EAlign::Center, true, 0.f, 2.f);
 		const float Blink = 0.55f + 0.45f * FMath::Sin(Now * 4.f);
 		Text(TEXT("PRESS SPACE TO START"), W * 0.5f, H * 0.30f + 130.f, 26.f, WithAlpha(Gold, Blink), EAlign::Center, true, 2.f, 3.f);
-		Text(TEXT("Keys 1-9 test an instrument    - and = change the note speed"), W * 0.5f, H * 0.30f + 172.f, 13.f, Dim, EAlign::Center, false, 0.f, 0.f);
+		const int32 Practice = MM.GetPracticeColumn();
+		if (S->Instruments.IsValidIndex(Practice))
+		{
+			const FMMInstrumentConfig& Cfg = S->Instruments[Practice];
+			const FString How = Cfg.ButtonBits > 0 ? FString(TEXT("hold A S D, strum with J"))
+				: Cfg.NumLanes() == 1 ? FString(TEXT("play it with A"))
+				: FString::Printf(TEXT("play it with the keys A to %s"), *FString(TEXT("ASDFGHJ")).Mid(FMath::Min(Cfg.NumLanes(), 7) - 1, 1));
+			Text(FString::Printf(TEXT("PRACTICE  %s:  %s    TAB next instrument"), *Cfg.Label.ToUpper(), *How),
+				W * 0.5f, H * 0.30f + 170.f, 15.f, FMath::Lerp(Cfg.Color, White, 0.4f), EAlign::Center, true, 0.f, 1.f);
+		}
+		else if (UMusicMachineSubsystem::HasPractice())
+		{
+			Text(TEXT("No board?  Press TAB to play an instrument on the keyboard"), W * 0.5f, H * 0.30f + 170.f, 15.f, TextCol, EAlign::Center, true, 0.f, 1.f);
+		}
+		else
+		{
+			Text(TEXT("Keys 1-9 test an instrument    - and = change the note speed"), W * 0.5f, H * 0.30f + 172.f, 13.f, Dim, EAlign::Center, false, 0.f, 0.f);
+		}
 		DrawConnectHelp(MM, W, H, Now);
 	}
 
@@ -972,7 +1016,11 @@ void AMusicMachineHUD::DrawConnectHelp(UMusicMachineSubsystem& MM, float W, floa
 	if (Connected == 0 && Now - FirstDrawTime > 20.0)
 	{
 		const float A = 0.75f + 0.25f * FMath::Sin((float)Now * 3.f);
+#if PLATFORM_WINDOWS
 		const FString Hint = FString::Printf(TEXT("Nothing yet? This computer must be on the %s Wi-Fi too: open it with \"Start Music Machine\"."), *S->WifiName);
+#else
+		const FString Hint = FString::Printf(TEXT("Nothing yet? Join the %s Wi-Fi on this computer too, or share it from here (see README)."), *S->WifiName);
+#endif
 		float HS = 14.f;
 		while (HS > 10.f && Measure(Hint, HS, true).X > PW - 24.f) HS -= 0.5f;
 		Rect(PX, PY + PH, PW, HS + 16.f, FLinearColor(0.25f, 0.03f, 0.06f, 0.9f));

@@ -1,9 +1,12 @@
 #include "MusicMachineMusicPlayer.h"
+#include "MusicMachineMidiPlayer.h"
 
 #include "HAL/RunnableThread.h"
 #include "HAL/Event.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 
 #if PLATFORM_WINDOWS
@@ -39,8 +42,15 @@ namespace
 
 FMMMusicPlayer::FMMMusicPlayer()
 {
+#if PLATFORM_WINDOWS
+	const bool bUseMidiPlayer = FParse::Param(FCommandLine::Get(), TEXT("mmmidiplayer"));  // try the Mac's way on Windows
+#else
+	const bool bUseMidiPlayer = true;
+#endif
+	if (bUseMidiPlayer) MidiPlayer = MakeUnique<FMMMidiPlayer>();
+
 	Wake = FPlatformProcess::GetSynchEventFromPool(false);
-	Thread = FRunnableThread::Create(this, TEXT("MusicMachineMusic"), 0, TPri_Normal);
+	Thread = FRunnableThread::Create(this, TEXT("MusicMachineMusic"), 0, MidiPlayer ? TPri_Highest : TPri_Normal);
 }
 
 FMMMusicPlayer::~FMMMusicPlayer()
@@ -76,10 +86,23 @@ void FMMMusicPlayer::Open(const FString& Path)
 		{
 			return;  // closed, or a newer file was asked for already: skip the slow open
 		}
+		const double Start = FPlatformTime::Seconds();
+		if (MidiPlayer)
+		{
+			if (MidiPlayer->Open(Path))
+			{
+				bOpen = true;
+				ReadyGen = Gen;
+				UE_LOG(LogMusicMachineMusic, Log, TEXT("Music ready: %s (%.1f s to open)"), *FPaths::GetCleanFilename(Path), FPlatformTime::Seconds() - Start);
+				return;
+			}
+			FailedGen = Gen;
+			UE_LOG(LogMusicMachineMusic, Warning, TEXT("Music unavailable: %s"), *Path);
+			return;
+		}
 		FString WinPath = Path;
 		FPaths::MakePlatformFilename(WinPath);
 		Alias = FString::Printf(TEXT("mmsong%d"), ++AliasCounter);
-		const double Start = FPlatformTime::Seconds();
 		if (SendMci(FString::Printf(TEXT("open \"%s\" type sequencer alias %s"), *WinPath, *Alias)))
 		{
 			bOpen = true;
@@ -100,6 +123,11 @@ void FMMMusicPlayer::PlayAt(double ZeroClock)
 	Enqueue([this, ZeroClock]()
 	{
 		if (!bOpen) return;
+		if (MidiPlayer)
+		{
+			MidiPlayer->PlayAt(ZeroClock);
+			return;
+		}
 		const int32 Ms = FMath::Max(0, FMath::RoundToInt((FPlatformTime::Seconds() - ZeroClock) * 1000.0));
 		SendMci(FString::Printf(TEXT("play %s from %d"), *Alias, Ms));
 	});
@@ -109,7 +137,9 @@ void FMMMusicPlayer::StopPlaying()
 {
 	Enqueue([this]()
 	{
-		if (bOpen) SendMci(FString::Printf(TEXT("stop %s"), *Alias));
+		if (!bOpen) return;
+		if (MidiPlayer) MidiPlayer->Stop();
+		else SendMci(FString::Printf(TEXT("stop %s"), *Alias));
 	});
 }
 
@@ -117,7 +147,8 @@ void FMMMusicPlayer::CloseNow()
 {
 	if (bOpen)
 	{
-		SendMci(FString::Printf(TEXT("close %s"), *Alias));
+		if (MidiPlayer) MidiPlayer->Close();
+		else SendMci(FString::Printf(TEXT("close %s"), *Alias));
 	}
 	bOpen = false;
 	ReadyGen = 0;
@@ -132,7 +163,9 @@ uint32 FMMMusicPlayer::Run()
 		{
 			Command();
 		}
-		if (!bQuit) Wake->Wait(250);
+		// Sleep until the next note is due or a command comes in.
+		const double NextNote = MidiPlayer ? MidiPlayer->Update() : -1.0;
+		if (!bQuit) Wake->Wait(NextNote < 0.0 ? 250 : (uint32)FMath::Clamp(FMath::CeilToInt(NextNote * 1000.0), 1, 250));
 	}
 	CloseNow();
 	return 0;

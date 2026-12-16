@@ -7,11 +7,13 @@
 
 class FRunnableThread;
 class FEvent;
+class FMMMidiPlayer;
 
 /**
- * Plays a MIDI file through Windows' built-in MIDI synth (MCI), on its own thread: opening a big MIDI
- * file takes several seconds, and the game must not freeze while it does. Every call just queues a
- * command, so they are all instant.
+ * Plays a MIDI file through the computer's built-in MIDI synth, on its own thread: opening a big MIDI
+ * file takes Windows several seconds, and the game must not freeze while it does. Every call just
+ * queues a command, so they are all instant.
+ * Windows plays the file itself (MCI). On a Mac the game sends the notes (FMMMidiPlayer).
  */
 class FMMMusicPlayer : public FRunnable
 {
@@ -50,6 +52,7 @@ private:
 	std::atomic<int32> FailedGen{ 0 };     // which Open() failed
 
 	// Music thread only
+	TUniquePtr<FMMMidiPlayer> MidiPlayer;  // null: MCI plays the file
 	FString Alias;
 	bool bOpen = false;
 };

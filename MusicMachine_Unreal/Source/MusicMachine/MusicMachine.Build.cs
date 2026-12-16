@@ -12,10 +12,14 @@ public class MusicMachine : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "OSC", "HarmonixMidi", "DeveloperSettings", "Sockets", "Slate", "SlateCore", "RenderCore", "AudioMixer" });
 
-		// The song is played through Windows' built-in MIDI synth (MCI).
+		// The song is played through the computer's built-in MIDI synth.
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			PublicSystemLibraries.Add("winmm.lib");
+		}
+		else if (Target.Platform == UnrealTargetPlatform.Mac)
+		{
+			PublicFrameworks.AddRange(new string[] { "AudioToolbox", "AudioUnit", "CoreAudio" });
 		}
 
 		// Uncomment if you are using Slate UI

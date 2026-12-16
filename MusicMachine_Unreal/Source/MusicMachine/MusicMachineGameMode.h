@@ -22,6 +22,12 @@ private:
 	void FasterNotes();
 	void ToggleMusic();
 	void FakeHit(int32 Column, bool bPressed);
+
+	// Keyboard practice (see UMusicMachineSubsystem::HasPractice)
+	void NextPractice();
+	void PracticeKey(int32 Key, bool bPressed);
+	int32 KeyLane[7] = { -1, -1, -1, -1, -1, -1, -1 };  // the lane each held key is playing, or -1
+	int32 Frets = 0;                                     // bass: the fret keys held down
 };
 
 /** No pawn, no level needed: just the HUD and the controls. Set as the project's default game mode. */

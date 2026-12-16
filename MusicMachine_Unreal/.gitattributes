@@ -2,3 +2,6 @@
 *.umap binary
 *.mid binary
 *.wav binary
+# Mac scripts only run with Unix line endings
+*.command text eol=lf
+*.plist text eol=lf
