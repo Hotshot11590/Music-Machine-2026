@@ -1,0 +1,11 @@
+# Made by Unreal and Visual Studio: rebuilt on each computer
+/Binaries/
+/Build/
+/Intermediate/
+/Saved/
+/DerivedDataCache/
+/Packaged/
+/.vs/
+*.sln
+*.slnx
+*.pdb
