@@ -103,6 +103,9 @@ struct FMMInstrumentConfig
 	/** Lanes drawn on the highway. */
 	int32 NumDisplayLanes() const { return ButtonBits > 0 ? ButtonBits : FMath::Max(1, Lanes.Num()); }
 
+	/** Pads that can be hit together (drums) are only hit; every other instrument can hold its notes. */
+	bool HasHolds() const { return !bAllowTogether; }
+
 	/** Lanes a note can be in (the lane numbers the board sends). */
 	int32 NumLanes() const { return ButtonBits > 0 ? (1 << ButtonBits) : FMath::Max(1, Lanes.Num()); }
 };
@@ -136,6 +139,33 @@ struct FMMChartNote
 
 	/** Every note of the chord this note stands for (the note itself first). Played by the built-in synth. */
 	TArray<int32> Chord;
+
+	// ---- holding it (all times are song times)
+
+	/** Long enough to be drawn with a trail. */
+	bool bTrail = false;
+	/** Long enough that letting go early costs part of its credit. Shorter ones can be tapped. */
+	bool bLong = false;
+	/** How long it has to be held: to its end, or until the instrument's next note if that comes first. */
+	float HoldEnd = 0.f;
+	/** When the next note that uses the same lane starts (its trail stops just before that). */
+	float NextInLane = 1e9f;
+	/** The next note on its lane when it starts right as this one ends: holding on plays that one too. */
+	int32 Joined = INDEX_NONE;
+
+	/** The lane that played it (not always its own: see bStrictLanes), and since when. That lane holds it. */
+	int32 PlayedLane = INDEX_NONE;
+	float HeldFrom = 0.f;
+	/** Its lane is being held right now: the trail glows. */
+	bool bHolding = false;
+	/** Let go too early: the rest of the trail is dark. */
+	bool bLetGo = false;
+	/** Its hold is over and counted. */
+	bool bHoldDone = false;
+	/** Scored by holding on from the note before, and not pressed again yet. */
+	bool bHeldInto = false;
+	/** Held into, but this sender hasn't shown yet that it sends releases. Its first release settles it. */
+	bool bUnsure = false;
 };
 
 /** Live state of one instrument: connection and score. */
@@ -153,6 +183,8 @@ struct FMMInstrumentState
 	UPROPERTY(BlueprintReadOnly, Category = "Music Machine") int32 Misses = 0;
 	UPROPERTY(BlueprintReadOnly, Category = "Music Machine") int32 ExtraHits = 0;
 	UPROPERTY(BlueprintReadOnly, Category = "Music Machine") int32 TotalNotes = 0;
+	/** Credit lost by letting go of long notes early, in notes (a whole note let go at once loses 0.5). */
+	UPROPERTY(BlueprintReadOnly, Category = "Music Machine") float HoldLost = 0.f;
 	UPROPERTY(BlueprintReadOnly, Category = "Music Machine") bool bHeld = false;
 	UPROPERTY(BlueprintReadOnly, Category = "Music Machine") EMMJudgement LastJudgement = EMMJudgement::None;
 

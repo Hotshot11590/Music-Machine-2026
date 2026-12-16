@@ -78,12 +78,21 @@ public:
 	int32 GetPracticeColumn() const { return PracticeColumn; }
 	void SetPracticeColumn(int32 Column);
 
+	/** This instrument is being played right now: by its board, its laptop sketch, the keyboard, or by itself (AutoPlay). */
+	bool IsOnline(int32 Column) const { return HasPerson(Column) || IsAuto(Column); }
+	/** Somebody is on this instrument. */
+	bool HasPerson(int32 Column) const { return States.IsValidIndex(Column) && FPlatformTime::Seconds() - States[Column].LastSeen < 3.0; }
+	/** This instrument plays by itself right now. */
+	bool IsAuto(int32 Column) const;
+
 	/** Music on/off (M key). */
 	UFUNCTION(BlueprintCallable, Category = "Music Machine")
 	void ToggleMusic();
 
 	UFUNCTION(BlueprintPure, Category = "Music Machine")
 	bool IsMusicOn() const { return bMusicEnabled && Music.IsValid() && (Music->IsReady() || Music->IsLoading()); }
+	/** What the M key is set to, even while the music is still opening. */
+	bool IsMusicEnabled() const { return bMusicEnabled; }
 	/** The music file is still opening (it takes a few seconds). */
 	bool IsMusicLoading() const { return Music.IsValid() && Music->IsLoading(); }
 
@@ -111,7 +120,7 @@ public:
 	FMMOnJudged OnJudged;
 
 private:
-	enum class EHitSource : uint8 { Keyboard, Board, Sketch };
+	enum class EHitSource : uint8 { Keyboard, Board, Sketch, Auto };
 
 	UFUNCTION()
 	void HandleOscMessage(const FOSCMessage& Message, const FString& IPAddress, int32 Port);
@@ -130,7 +139,56 @@ private:
 	void ResetScores();
 	/** Returns the index of the note it scored, or INDEX_NONE. */
 	int32 Judge(int32 Column, int32 Lane, double HitTime);
-	void SetJudgement(int32 Column, EMMJudgement J, int32 Lane);
+	/** The song's own note, with its whole chord. */
+	void PlayChartNote(int32 Column, int32 Lane, const FMMChartNote& Note, float Velocity);
+
+	// ---- held notes
+
+	/** Whether an instrument's sender tells us when a note ends (some older boards never do). */
+	enum class EReleases : uint8 { Unknown, Sends, Never };
+
+	/** One lane (the number the board sends) as its player holds it. */
+	struct FLaneHold
+	{
+		bool bDown = false;
+		double UpAt = -1e9;        // song time it was let go
+		int32 Note = INDEX_NONE;   // the note it is holding
+		bool bStarting = false;    // held into Note, which isn't scored yet: pressing it again can still be Perfect
+		bool bSound = false;       // its hits make a sound here
+		int32 SoundLane = 0;
+	};
+
+	// ---- instruments that play by themselves (AutoPlay in the settings)
+
+	struct FAutoPlayer
+	{
+		bool bOn = false;          // it's in the AutoPlay list
+		bool bPerson = false;      // somebody is playing it instead
+		int32 Missed = 0;          // notes in a row they let go by
+		int32 Next = 0;            // its next note (index into NotesByColumn)
+		double PressAt = -1.0;     // when it plays that note; below 0 = not decided yet
+		int32 Lane = INDEX_NONE;   // the lane it is holding
+		double ReleaseAt = 0.0;
+	};
+	/** Plays the notes that are due, through Hit and Release like a player. */
+	void TickAuto(int32 Column, double T);
+	void LetGoAuto(int32 Column);
+
+	/** Song time for judging: hits arrive a little late over Wi-Fi. */
+	double JudgeTime() const;
+	/** Works out how long each note is held and which notes follow on from each other (after loading). */
+	void LinkNotes();
+	/** Brings every hold of a column up to this song time: notes held into, let go, or held to the end. */
+	void UpdateHolds(int32 Column, double T);
+	/** The note was held until this time: counts what letting go early costs. */
+	void EndHold(int32 Index, double At);
+	/** Now we know if this sender sends releases. */
+	void SetReleases(int32 Column, EReleases Known);
+	/** The notes held into while we didn't know that: they count after all, or they were misses. */
+	void SettleUnsure(int32 Column, bool bCount);
+	/** Lets go of everything on a column without scoring it. */
+	void ClearHolds(int32 Column);
+	void SetJudgement(FMMChartNote& Note, EMMJudgement J);
 	/** Display lanes (bits) that a hit on this lane lights up. */
 	static uint32 DisplayMask(const FMMInstrumentConfig& Cfg, int32 Lane);
 
@@ -170,6 +228,10 @@ private:
 	TArray<TArray<int32>> NotesByColumn; // indices into Notes, per column
 	TArray<int32> NextMissCheck;         // per column: first note that might still be missed
 	TArray<FMMInstrumentState> States;   // per column
+	TArray<TArray<FLaneHold>> Holds;     // per column, per lane
+	TArray<EReleases> Releases;          // per column, since it connected
+	TArray<bool> WasOnline;              // per column, to notice when a player drops out
+	TArray<FAutoPlayer> Auto;            // per column
 	TArray<FMMTrackInfo> Tracks;
 	TMap<FString, double> UnknownInstruments; // "id from ip" -> last seen
 

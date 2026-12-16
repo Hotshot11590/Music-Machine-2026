@@ -75,6 +75,13 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Judging")
 	bool bStrictLanes = false;
 
+	/**
+	 * Instruments whose board ends a note by itself, so nobody can hold it longer: a plucked bass note dies
+	 * away after 1.6 seconds. Holding it this many seconds counts as the whole note.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Judging")
+	TMap<FName, float> HoldLimitSeconds = { { TEXT("bass"), 1.5f } };
+
 	/** Subtracted from every hit's time, to make up for Wi-Fi and USB delay. Raise it if everyone hits late. */
 	UPROPERTY(Config, EditAnywhere, Category = "Judging")
 	float LatencyOffsetMs = 0.f;
@@ -111,4 +118,11 @@ public:
 	/** One column per instrument, left to right. Keys 1-9 fake a hit on columns 1-9 for testing. */
 	UPROPERTY(Config, EditAnywhere, Category = "Instruments")
 	TArray<FMMInstrumentConfig> Instruments;
+
+	/**
+	 * Instruments that play by themselves when there's nobody to play them: their ids, with commas between
+	 * them, or "none". Somebody who plays one (board, sketch or keyboard) takes over from the first hit.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Instruments")
+	FString AutoPlay = TEXT("theremin");
 };

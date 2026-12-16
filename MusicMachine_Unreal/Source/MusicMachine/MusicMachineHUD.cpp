@@ -25,7 +25,6 @@ namespace
 	const FLinearColor Dim(0.62f, 0.58f, 0.75f);
 	const FLinearColor Gold(1.f, 0.83f, 0.30f);
 	const FLinearColor Online(0.36f, 0.95f, 0.55f);
-	const FLinearColor Offline(0.85f, 0.25f, 0.35f);
 	const FLinearColor PanelCol(0.06f, 0.04f, 0.13f, 0.72f);
 
 	FLinearColor ToLinear(const FLinearColor& C)
@@ -33,6 +32,14 @@ namespace
 		FLinearColor Out(C.ToFColor(false));
 		Out.A = C.A;
 		return Out;
+	}
+
+	/** The engine adds additive shapes at full strength whatever their alpha, so fade the color itself. */
+	FLinearColor ShapeColor(const FLinearColor& C, bool bAdditive)
+	{
+		const FLinearColor L = ToLinear(C);
+		const float A = FMath::Clamp(L.A, 0.f, 1.f);
+		return bAdditive ? FLinearColor(L.R * A, L.G * A, L.B * A, A) : L;
 	}
 
 	FLinearColor WithAlpha(FLinearColor C, float A) { C.A = A; return C; }
@@ -74,10 +81,15 @@ namespace
 		}
 	}
 
+	FString NoteSpeedText(float Lookahead)
+	{
+		return Lookahead >= 5.5f ? TEXT("very slow") : Lookahead >= 3.5f ? TEXT("slow") : Lookahead >= 2.4f ? TEXT("normal") : TEXT("fast");
+	}
+
 	float Accuracy(const FMMInstrumentState& S)
 	{
 		const int32 Judged = S.Perfects + S.Goods + S.Misses;
-		return Judged > 0 ? float(S.Perfects + S.Goods) / Judged : -1.f;
+		return Judged > 0 ? FMath::Max(S.Perfects + S.Goods - S.HoldLost, 0.f) / Judged : -1.f;  // long notes let go early count in part
 	}
 }
 
@@ -209,17 +221,18 @@ UTexture2D* AMusicMachineHUD::MakeTexture(int32 W, int32 H, TFunctionRef<FLinear
 void AMusicMachineHUD::Quad(const FVector2D& TL, const FVector2D& TR, const FVector2D& BR, const FVector2D& BL,
 	const FLinearColor& Top, const FLinearColor& Bottom, bool bAdditive)
 {
-	const FLinearColor T = ToLinear(Top), B = ToLinear(Bottom);
+	const FLinearColor T = ShapeColor(Top, bAdditive), B = ShapeColor(Bottom, bAdditive);
 	TArray<FCanvasUVTri>& List = bAdditive ? AddTris : AlphaTris;
 	FCanvasUVTri A, C;
-	A.V0_Pos = TL; A.V1_Pos = TR; A.V2_Pos = BR;
+	A.V0_Pos = TL * Ui; A.V1_Pos = TR * Ui; A.V2_Pos = BR * Ui;
 	A.V0_Color = T; A.V1_Color = T; A.V2_Color = B;
-	C.V0_Pos = TL; C.V1_Pos = BR; C.V2_Pos = BL;
+	C.V0_Pos = TL * Ui; C.V1_Pos = BR * Ui; C.V2_Pos = BL * Ui;
 	C.V0_Color = T; C.V1_Color = B; C.V2_Color = B;
 	A.V0_UV = A.V1_UV = A.V2_UV = C.V0_UV = C.V1_UV = C.V2_UV = FVector2D(0.5f, 0.5f);
 	List.Add(A);
 	List.Add(C);
 }
+
 
 void AMusicMachineHUD::Rect(float X, float Y, float W, float H, const FLinearColor& Color, bool bAdditive)
 {
@@ -248,69 +261,46 @@ void AMusicMachineHUD::Tile(UTexture2D* Tex, const FVector2D& Center, const FVec
 {
 	if (!Tex || Color.A <= 0.f) return;
 	FlushShapes();
-	FCanvasTileItem Item(Center - Size * 0.5f, Tex->GetResource(), Size, ToLinear(Color));
+	FCanvasTileItem Item((Center - Size * 0.5f) * Ui, Tex->GetResource(), Size * Ui, ShapeColor(Color, bAdditive));
 	Item.BlendMode = bAdditive ? SE_BLEND_Additive : SE_BLEND_Translucent;
 	Canvas->DrawItem(Item);
 }
 
-void AMusicMachineHUD::Star(const FVector2D& Center, float Radius, const FLinearColor& Color)
-{
-	const FLinearColor C = ToLinear(Color);
-	FVector2D Pts[10];
-	for (int32 i = 0; i < 10; ++i)
-	{
-		const float Ang = -HALF_PI + i * PI / 5.f;
-		const float R = (i % 2 == 0) ? Radius : Radius * 0.45f;
-		Pts[i] = Center + FVector2D(FMath::Cos(Ang), FMath::Sin(Ang)) * R;
-	}
-	for (int32 i = 0; i < 10; ++i)
-	{
-		FCanvasUVTri T;
-		T.V0_Pos = Center; T.V1_Pos = Pts[i]; T.V2_Pos = Pts[(i + 1) % 10];
-		T.V0_Color = T.V1_Color = T.V2_Color = C;
-		T.V0_UV = T.V1_UV = T.V2_UV = FVector2D(0.5f, 0.5f);
-		AlphaTris.Add(T);
-	}
-}
-
-void AMusicMachineHUD::Arc(const FVector2D& Center, float Radius, float Thickness, float From01, float To01, const FLinearColor& Color, bool bAdditive)
-{
-	const int32 Segments = FMath::Max(2, FMath::CeilToInt(64 * (To01 - From01)));
-	for (int32 i = 0; i < Segments; ++i)
-	{
-		const float A0 = -HALF_PI + TWO_PI * FMath::Lerp(From01, To01, float(i) / Segments);
-		const float A1 = -HALF_PI + TWO_PI * FMath::Lerp(From01, To01, float(i + 1) / Segments);
-		const FVector2D D0(FMath::Cos(A0), FMath::Sin(A0)), D1(FMath::Cos(A1), FMath::Sin(A1));
-		const float Ro = Radius, Ri = Radius - Thickness;
-		Quad(Center + D0 * Ro, Center + D1 * Ro, Center + D1 * Ri, Center + D0 * Ri, Color, Color, bAdditive);
-	}
-}
 
 FSlateFontInfo AMusicMachineHUD::Font(float Size, bool bBold, float Outline) const
 {
 	FFontOutlineSettings OutlineSettings;
 	if (Outline > 0.f)
 	{
-		OutlineSettings.OutlineSize = FMath::RoundToInt(Outline);
+		OutlineSettings.OutlineSize = FMath::Max(1, FMath::RoundToInt(Outline * Ui));
 		OutlineSettings.OutlineColor = FLinearColor(0.02f, 0.0f, 0.06f, 1.f);
 	}
+	const int32 Points = FMath::Max(6, FMath::RoundToInt(Size * Ui));
 	// Canvas text needs a real UFont asset behind the font info (it draws nothing otherwise).
 	if (RobotoFont)
 	{
-		return FSlateFontInfo(RobotoFont, FMath::RoundToInt(Size), bBold ? FName(TEXT("Bold")) : FName(TEXT("Regular")), OutlineSettings);
+		return FSlateFontInfo(RobotoFont, Points, bBold ? FName(TEXT("Bold")) : FName(TEXT("Regular")), OutlineSettings);
 	}
-	return FCoreStyle::GetDefaultFontStyle(bBold ? TEXT("Bold") : TEXT("Regular"), FMath::RoundToInt(Size), OutlineSettings);
+	return FCoreStyle::GetDefaultFontStyle(bBold ? TEXT("Bold") : TEXT("Regular"), Points, OutlineSettings);
 }
+
 
 FVector2D AMusicMachineHUD::Measure(const FString& Str, float Size, bool bBold, float Outline) const
 {
 	if (FSlateApplication::IsInitialized())
 	{
 		const TSharedRef<FSlateFontMeasure> Measurer = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-		return FVector2D(Measurer->Measure(Str, Font(Size, bBold, Outline)));
+		return FVector2D(Measurer->Measure(Str, Font(Size, bBold, Outline))) / Ui;
 	}
 	return FVector2D(Str.Len() * Size * 0.6f, Size * 1.3f);
 }
+
+float AMusicMachineHUD::FitText(const FString& Str, float Size, float MinSize, float MaxWidth, bool bBold) const
+{
+	while (Size > MinSize && Measure(Str, Size, bBold).X > MaxWidth) Size -= 0.5f;
+	return Size;
+}
+
 
 void AMusicMachineHUD::Text(const FString& Str, float X, float Y, float Size, const FLinearColor& Color, EAlign Align,
 	bool bBold, float Outline, float Shadow)
@@ -323,13 +313,14 @@ void AMusicMachineHUD::Text(const FString& Str, float X, float Y, float Size, co
 		const FVector2D S = Measure(Str, Size, bBold, Outline);
 		Pos.X -= (Align == EAlign::Center) ? S.X * 0.5f : S.X;
 	}
-	FCanvasTextItem Item(Pos, FText::FromString(Str), Font(Size, bBold, Outline), ToLinear(Color));
+	FCanvasTextItem Item(Pos * Ui, FText::FromString(Str), Font(Size, bBold, Outline), ToLinear(Color));
 	if (Shadow > 0.f)
 	{
-		Item.EnableShadow(FLinearColor(0, 0, 0, 0.7f * Color.A), FVector2D(Shadow, Shadow));
+		Item.EnableShadow(FLinearColor(0, 0, 0, 0.7f * Color.A), FVector2D(Shadow, Shadow) * Ui);
 	}
 	Canvas->DrawItem(Item);
 }
+
 
 // ================================================================ frame
 
@@ -343,10 +334,15 @@ void AMusicMachineHUD::DrawHUD()
 		return;
 	}
 	const UMusicMachineSettings* S = UMusicMachineSettings::Get();
-	const float W = Canvas->SizeX;
-	const float H = Canvas->SizeY;
+	// Everything is laid out for a screen 900 high (and at least 1280 wide) and scaled to the real one, so it
+	// looks the same in a window, on a projector and on a 4K TV.
+	Ui = FMath::Clamp(FMath::Min(Canvas->SizeX / 1280.f, Canvas->SizeY / 900.f), 0.6f, 8.f);
+	const float W = Canvas->SizeX / Ui;
+	const float H = Canvas->SizeY / Ui;
 	const double Now = FPlatformTime::Seconds();
 	const double T = MM->GetSongTime();
+	const float Dt = LastDraw > 0.0 ? FMath::Clamp(float(Now - LastDraw), 0.f, 0.1f) : 0.f;
+	LastDraw = Now;
 
 	// Pulse on every beat while playing.
 	float BeatPulse = 0.f;
@@ -357,27 +353,42 @@ void AMusicMachineHUD::DrawHUD()
 		if (Beats.IsValidIndex(Idx)) BeatPulse = FMath::Exp(-(T - Beats[Idx]) * 7.0) * ((Idx % 4 == 0) ? 1.f : 0.55f);
 	}
 
-	// The band list sits on the right; the highway fills the rest. Columns with more inputs are wider.
+	const int32 Columns = FMath::Max(1, FMath::Min(S->Instruments.Num(), MM->GetStates().Num()));
+
+	// During a song the lanes nobody is on go dim, so the eye stays on the players.
+	bool bAnyone = false;
+	for (int32 c = 0; c < Columns; ++c) bAnyone |= MM->IsOnline(c);
+	while (Lit.Num() < Columns) Lit.Add(1.f);
+	for (int32 c = 0; c < Columns; ++c)
+	{
+		const bool bLit = !MM->IsPlaying() || !bAnyone || MM->IsOnline(c);
+		Lit[c] = FMath::FInterpConstantTo(Lit[c], bLit ? 1.f : 0.f, Dt, 2.5f);
+	}
+
+	// The start screen has the band list on the right. When a song starts it slides away and the highway
+	// grows into the middle of the screen.
+	SongView = FMath::Clamp(SongView + (MM->IsPlaying() || MM->IsFinished() ? Dt : -Dt) / 0.8f, 0.f, 1.f);
+	const float Song = FMath::SmoothStep(0.f, 1.f, SongView);
 	const float SideW = FMath::Clamp(W * 0.19f, 240.f, 330.f);
-	const bool bSide = W >= 1000.f;
-	const float AreaW = bSide ? W - SideW - 56.f : W - 32.f;
+	const float MenuW = W - SideW - 56.f;
+
+	// Columns with more inputs are wider.
 	FHighway Hw;
-	Hw.Cx = bSide ? 28.f + AreaW * 0.5f : W * 0.5f;
+	Hw.Cx = FMath::Lerp(28.f + MenuW * 0.5f, W * 0.5f, Song);
 	Hw.StrikeY = H * 0.78f;
 	Hw.HorizonY = H * 0.07f;
-	Hw.BaseW = FMath::Min(AreaW * 0.92f, H * 1.6f);
-	const int32 Columns = FMath::Max(1, FMath::Min(S->Instruments.Num(), MM->GetStates().Num()));
+	Hw.BaseW = FMath::Lerp(FMath::Min(MenuW * 0.88f, H * 1.5f), FMath::Min(W * 0.78f, H * 1.5f), Song);
 	float Total = 0.f;
 	Hw.Edges.Add(0.f);
 	for (int32 c = 0; c < Columns; ++c)
 	{
 		const int32 Sub = S->Instruments.IsValidIndex(c) ? S->Instruments[c].NumDisplayLanes() : 1;
 		Hw.SubLanes.Add(Sub);
-		Total += 1.f + 0.55f * (Sub - 1);
+		Total += 1.9f + 0.45f * (Sub - 1);
 		Hw.Edges.Add(Total);
 	}
 	for (float& E : Hw.Edges) E /= Total;
-	Hw.Gap = 0.014f;
+	Hw.Gap = 0.012f;
 
 	UpdatePopups(*MM, Now);
 
@@ -386,15 +397,18 @@ void AMusicMachineHUD::DrawHUD()
 	DrawNotes(*MM, Hw, T, Now);
 	DrawStrikers(*MM, Hw, Now);
 
-	if (bSide)
+	if (Song < 1.f)
 	{
-		DrawRightPanel(*MM, W - 28.f - SideW, H * 0.12f, SideW, Now);
+		DrawBandList(*MM, W - 28.f - SideW + Song * (SideW + 60.f), H * 0.20f, SideW, Now);
 	}
-	DrawTopBar(*MM, W, Now);
-	DrawOverlay(*MM, W, H, Now);
+	DrawTopBar(*MM, W, Now, Song);
+	DrawOverlay(*MM, Hw.Cx, W, H, Now);
+	DrawToast(*MM, Hw.Cx, Now);
+	if (bShowInfo) DrawInfo(*MM, Now);
 	if (bShowTracks) DrawTrackList(*MM, W, H);
 	FlushShapes();
 }
+
 
 // ================================================================ background
 
@@ -405,9 +419,9 @@ void AMusicMachineHUD::DrawBackground(float W, float H, double Now, float BeatPu
 
 	// Nebula glows drifting slowly through the rainbow
 	const float Drift = Now * 0.03;
-	Tile(GlowTex, FVector2D(W * 0.12f, H * 0.32f), FVector2D(W * 0.75f, H * 0.9f), WithAlpha(Rainbow(0.83f + Drift, 0.7f, 0.55f), 0.22f + 0.1f * BeatPulse), true);
-	Tile(GlowTex, FVector2D(W * 0.88f, H * 0.28f), FVector2D(W * 0.7f, H * 0.85f), WithAlpha(Rainbow(0.52f + Drift, 0.7f, 0.5f), 0.20f + 0.1f * BeatPulse), true);
-	Tile(GlowTex, FVector2D(W * 0.5f, H * 0.02f), FVector2D(W * 1.1f, H * 0.45f), WithAlpha(Rainbow(0.68f + Drift, 0.6f, 0.6f), 0.25f), true);
+	Tile(GlowTex, FVector2D(W * 0.12f, H * 0.32f), FVector2D(W * 0.75f, H * 0.9f), WithAlpha(Rainbow(0.83f + Drift, 0.7f, 0.55f), 0.75f + 0.25f * BeatPulse), true);
+	Tile(GlowTex, FVector2D(W * 0.88f, H * 0.28f), FVector2D(W * 0.7f, H * 0.85f), WithAlpha(Rainbow(0.52f + Drift, 0.7f, 0.5f), 0.75f + 0.25f * BeatPulse), true);
+	Tile(GlowTex, FVector2D(W * 0.5f, H * 0.02f), FVector2D(W * 1.1f, H * 0.45f), WithAlpha(Rainbow(0.68f + Drift, 0.6f, 0.6f), 0.8f), true);
 
 	// Stars falling slowly toward the player
 	for (const FBgStar& Sb : BgStars)
@@ -431,7 +445,7 @@ void AMusicMachineHUD::DrawHighway(UMusicMachineSubsystem& MM, const FHighway& H
 
 	// Glow where the highway meets the horizon
 	Tile(GlowTex, FVector2D(Hw.Cx, Hw.Y(1.f)), FVector2D(Hw.Width(1.f) * 3.f, Hw.Width(1.f) * 0.7f),
-		WithAlpha(Rainbow(Now * 0.05f, 0.6f, 1.f), 0.35f + 0.25f * BeatPulse), true);
+		WithAlpha(Rainbow(Now * 0.05f, 0.6f, 1.f), 0.7f + 0.3f * BeatPulse), true);
 
 	// Column surfaces, each tinted with its instrument color, fading out in the distance
 	// A very dark floor under everything: it shows through the gaps between instruments.
@@ -443,8 +457,9 @@ void AMusicMachineHUD::DrawHighway(UMusicMachineSubsystem& MM, const FHighway& H
 		const float U0 = Hw.ColU(i, 0.f), U1 = Hw.ColU(i, 1.f);
 		const FLinearColor Dark(0.035f, 0.028f, 0.07f);
 		// More of the instrument's color near the player, so every column is easy to tell apart.
-		FLinearColor FarC = FMath::Lerp(Dark, Instruments[i].Color, 0.10f);
-		FLinearColor NearC = FMath::Lerp(Dark, Instruments[i].Color, 0.24f);
+		const float L = 0.25f + 0.75f * Lit[i];
+		FLinearColor FarC = FMath::Lerp(Dark, Instruments[i].Color, 0.10f * L);
+		FLinearColor NearC = FMath::Lerp(Dark, Instruments[i].Color, 0.24f * L);
 		FarC.A = NearC.A = 0.95f;
 		Quad(P(1.f, U0), P(1.f, U1), P(FadeStart, U1), P(FadeStart, U0), WithAlpha(FarC, 0.f), FarC);
 		Quad(P(FadeStart, U0), P(FadeStart, U1), P(Hw.MinD, U1), P(Hw.MinD, U0), FarC, NearC);
@@ -474,12 +489,12 @@ void AMusicMachineHUD::DrawHighway(UMusicMachineSubsystem& MM, const FHighway& H
 	for (int32 c = 0; c < Hw.Columns(); ++c)
 	{
 		// Each instrument framed in its own color
-		const FLinearColor Frame = WithAlpha(FMath::Lerp(Instruments[c].Color, White, 0.15f), 0.75f);
+		const FLinearColor Frame = WithAlpha(FMath::Lerp(Instruments[c].Color, White, 0.15f), 0.75f * (0.35f + 0.65f * Lit[c]));
 		Divider(Hw.ColU(c, 0.f), 2.4f, Frame);
 		Divider(Hw.ColU(c, 1.f), 2.4f, Frame);
 		for (int32 s = 1; s < Hw.SubLanes[c]; ++s)
 		{
-			Divider(Hw.ColU(c, float(s) / Hw.SubLanes[c]), 1.f, WithAlpha(Instruments[c].Color, 0.22f));
+			Divider(Hw.ColU(c, float(s) / Hw.SubLanes[c]), 1.f, WithAlpha(Instruments[c].Color, 0.22f * (0.4f + 0.6f * Lit[c])));
 		}
 	}
 
@@ -507,7 +522,7 @@ void AMusicMachineHUD::DrawHighway(UMusicMachineSubsystem& MM, const FHighway& H
 	// Strike line
 	const float Y0 = Hw.StrikeY;
 	Quad(FVector2D(Hw.X(0, 0), Y0 - 2), FVector2D(Hw.X(0, 1), Y0 - 2), FVector2D(Hw.X(0, 1), Y0 + 2), FVector2D(Hw.X(0, 0), Y0 + 2),
-		FLinearColor(1, 1, 1, 0.55f + 0.4f * BeatPulse), FLinearColor(1, 1, 1, 0.55f + 0.4f * BeatPulse), true);
+		FLinearColor(1, 1, 1, 0.65f + 0.35f * BeatPulse), FLinearColor(1, 1, 1, 0.65f + 0.35f * BeatPulse), true);
 	FlushShapes();
 }
 
@@ -542,6 +557,8 @@ void AMusicMachineHUD::DrawNotes(UMusicMachineSubsystem& MM, const FHighway& Hw,
 		if (Cfg.ButtonBits > 0) return uint32(N.Lane) & ((1u << Cfg.ButtonBits) - 1);
 		return 1u << FMath::Clamp(N.Lane, 0, Hw.SubLanes[N.Column] - 1);
 	};
+	// Notes on a lane nobody is on are only a hint of what the music is playing.
+	auto NoteAlpha = [&](int32 Column) { return 0.22f + 0.78f * Lit[Column]; };
 	auto GemSize = [&](float D, int32 Column)
 	{
 		const float GemW = Hw.SubW(D, Column) * 0.84f;
@@ -552,14 +569,18 @@ void AMusicMachineHUD::DrawNotes(UMusicMachineSubsystem& MM, const FHighway& Hw,
 	for (int32 i : Visible)
 	{
 		const FMMChartNote& N = Notes[i];
-		if (N.Duration < 0.25f || Instruments[N.Column].LaneMatch == EMMLaneMatch::Exact) continue;  // no trails for drums / shaker
+		if (!N.bTrail) continue;  // short notes and drums
 		const bool bHit = N.Result == EMMJudgement::Perfect || N.Result == EMMJudgement::Good;
 		const float D = (N.Time - T) / Look;
-		const float Ds = bHit ? FMath::Max(D, 0.f) : FMath::Max(D, Hw.MinD);
-		const float De = FMath::Min((N.Time + N.Duration - T) / Look, 1.f);
+		const float Ds = FMath::Max(D, 0.f);
+		// Stops a little before the next note on its lane, so every note can be seen on its own.
+		const float De = FMath::Min3(float((N.Time + N.Duration - T) / Look), float((N.NextInLane - T) / Look) - 0.022f, 1.f);
 		if (De <= Ds) continue;
-		FLinearColor C = N.Result == EMMJudgement::Miss ? FLinearColor(0.3f, 0.27f, 0.35f, 0.5f) : WithAlpha(Instruments[N.Column].Color, 0.75f);
-		const bool bGlow = bHit && States[N.Column].bHeld;
+		// Glows while the lane that played it is held. Let go: dimmer, and dark if that cost some of its credit.
+		const bool bGlow = N.bHolding;
+		const bool bDark = !bGlow && (N.bLetGo || (N.Result == EMMJudgement::Miss && !N.bUnsure));
+		FLinearColor C = bDark ? FLinearColor(0.16f, 0.14f, 0.20f, 0.6f)
+			: WithAlpha(Instruments[N.Column].Color, (bHit && !bGlow ? 0.35f : 0.75f) * NoteAlpha(N.Column));
 		const FLinearColor Far = WithAlpha(C, C.A * FMath::Clamp((1.f - De) / 0.2f, 0.f, 1.f));
 		const uint32 Mask = SubMask(N);
 		for (int32 Sub = 0; Sub < Hw.SubLanes[N.Column]; ++Sub)
@@ -580,19 +601,20 @@ void AMusicMachineHUD::DrawNotes(UMusicMachineSubsystem& MM, const FHighway& Hw,
 	for (int32 k = Visible.Num() - 1; k >= 0; --k)
 	{
 		const FMMChartNote& N = Notes[Visible[k]];
-		if (N.Result == EMMJudgement::Perfect || N.Result == EMMJudgement::Good) continue;
+		if (N.Result == EMMJudgement::Perfect || N.Result == EMMJudgement::Good || N.bHolding || N.bUnsure) continue;
 		const float D = (N.Time - T) / Look;
 		if (D < Hw.MinD) continue;
 		const float Y = Hw.Y(D);
-		const float Fade = FMath::Clamp((1.f - D) / 0.15f, 0.f, 1.f);
+		// Fades in far away, and out again once it's past the strikers so it doesn't cover the names.
+		const float Fade = FMath::Clamp((1.f - D) / 0.15f, 0.f, 1.f) * FMath::Clamp(1.f + D / 0.025f, 0.f, 1.f);
 		const bool bMiss = N.Result == EMMJudgement::Miss;
-		const FLinearColor C = bMiss ? FLinearColor(0.32f, 0.28f, 0.38f, 0.65f * Fade) : WithAlpha(Instruments[N.Column].Color, Fade);
+		const FLinearColor C = bMiss ? FLinearColor(0.32f, 0.28f, 0.38f, 0.65f * Fade) : WithAlpha(Instruments[N.Column].Color, Fade * NoteAlpha(N.Column));
 		const FVector2D Size = GemSize(D, N.Column);
 		const uint32 Mask = SubMask(N);
 
 		auto Gem = [&](const FVector2D& Pos, const FVector2D& Sz)
 		{
-			if (!bMiss) Tile(GlowTex, Pos, FVector2D(Sz.X * 1.7f, Sz.Y * 2.1f), WithAlpha(C * 0.55f, Fade), true);
+			if (!bMiss) Tile(GlowTex, Pos, FVector2D(Sz.X * 1.7f, Sz.Y * 2.1f), WithAlpha(C * 0.55f, Fade * Lit[N.Column]), true);
 			Tile(GemTex, Pos, Sz, C);
 		};
 		if (Mask == 0)
@@ -614,15 +636,20 @@ void AMusicMachineHUD::DrawStrikers(UMusicMachineSubsystem& MM, const FHighway& 
 {
 	const TArray<FMMInstrumentConfig>& Instruments = UMusicMachineSettings::Get()->Instruments;
 	const TArray<FMMInstrumentState>& States = MM.GetStates();
+	const float MaxStrikerH = Hw.Width(0) * 0.03f;
+	// Every name plate sits at the same height, under the names of the inputs.
+	const float NameY = Hw.StrikeY + MaxStrikerH * 0.5f + 1.f;
+	const float PlateY = NameY + 31.f;
 
 	for (int32 c = 0; c < Hw.Columns(); ++c)
 	{
 		const FMMInstrumentConfig& Cfg = Instruments[c];
 		const FMMInstrumentState& St = States[c];
 		const FLinearColor Col = Cfg.Color;
+		const float L = Lit[c];
 		const int32 NumSub = Hw.SubLanes[c];
 		const float Wd = Hw.SubW(0, c) * 0.88f;
-		const FVector2D Size(Wd, FMath::Min(Wd * 0.62f, Hw.Width(0) * 0.03f));
+		const FVector2D Size(Wd, FMath::Min(Wd * 0.62f, MaxStrikerH));
 
 		const float JAge = Now - St.LastJudgementTime;
 		const bool bHitFx = JAge < 0.4 && (St.LastJudgement == EMMJudgement::Perfect || St.LastJudgement == EMMJudgement::Good);
@@ -633,6 +660,19 @@ void AMusicMachineHUD::DrawStrikers(UMusicMachineSubsystem& MM, const FHighway& 
 		{
 			JudgedMask = uint32(FMath::Max(St.LastJudgedLane, 0)) & ((1u << Cfg.ButtonBits) - 1);
 			if (JudgedMask == 0) JudgedMask = (1u << Cfg.ButtonBits) - 1;
+		}
+
+		// Names of the inputs (pad, button, string), all in the size the longest one needs
+		auto InputName = [&Cfg](int32 Sub)
+		{
+			return Cfg.ButtonBits > 0 ? FString::FromInt(Sub + 1) : (Cfg.Lanes.IsValidIndex(Sub) ? Cfg.Lanes[Sub].Name : FString());
+		};
+		float NameSize = 11.f;
+		for (int32 Sub = 0; Sub < NumSub; ++Sub)
+		{
+			TArray<FString> Words;
+			InputName(Sub).ParseIntoArrayWS(Words);
+			for (const FString& Word : Words) NameSize = FitText(Word, NameSize, 7.f, Hw.SubW(0, c) - 4.f, true);
 		}
 
 		for (int32 Sub = 0; Sub < NumSub; ++Sub)
@@ -648,7 +688,7 @@ void AMusicMachineHUD::DrawStrikers(UMusicMachineSubsystem& MM, const FHighway& 
 				Tile(DiscTex, Pos, Size * 0.80f, WithAlpha(Col, 0.65f * Press));
 				Tile(GlowTex, Pos, Size * 2.2f, WithAlpha(Col, 0.8f * Press), true);
 			}
-			Tile(RingTex, Pos, Size, WithAlpha(FMath::Lerp(Col * 0.6f, White, 0.35f * Press), 1.f));
+			Tile(RingTex, Pos, Size, WithAlpha(FMath::Lerp(Col * 0.6f, White, 0.35f * Press), FMath::Lerp(0.35f, 1.f, L)));
 			if (c == MM.GetPracticeColumn() && Sub < 7)
 			{
 				// Keyboard practice: the key for this lane, inside its striker
@@ -689,11 +729,16 @@ void AMusicMachineHUD::DrawStrikers(UMusicMachineSubsystem& MM, const FHighway& 
 			// Name of the input (pad, button, string) under its striker
 			if (NumSub > 1)
 			{
-				FString Name = Cfg.ButtonBits > 0 ? FString::FromInt(Sub + 1)
-					: (Cfg.Lanes.IsValidIndex(Sub) ? Cfg.Lanes[Sub].Name : FString());
-				float NameSize = 10.f;
-				while (NameSize > 7.f && Measure(Name, NameSize, true).X > Hw.SubW(0, c) - 2.f) NameSize -= 0.5f;
-				Text(Name, Pos.X, Pos.Y + Size.Y * 0.55f, NameSize,WithAlpha(FMath::Lerp(Col, White, 0.4f), 0.9f), EAlign::Center, true, 0.f, 1.f);
+				// "Hi Tom" goes on two lines so the letters can stay big
+				TArray<FString> Words;
+				InputName(Sub).ParseIntoArrayWS(Words);
+				const float LineH = 12.5f;
+				float WordY = NameY + (28.f - LineH * Words.Num()) * 0.5f - 2.f;
+				for (const FString& Word : Words)
+				{
+					Text(Word, Pos.X, WordY, NameSize, WithAlpha(FMath::Lerp(Col, White, 0.4f), FMath::Lerp(0.3f, 0.9f, L)), EAlign::Center, true, 0.f, 1.f);
+					WordY += LineH;
+				}
 			}
 		}
 
@@ -704,67 +749,66 @@ void AMusicMachineHUD::DrawStrikers(UMusicMachineSubsystem& MM, const FHighway& 
 		{
 			const float A = 1.f - JAge / 0.7f;
 			const float Pop = 1.f + 0.35f * FMath::Max(0.f, 1.f - JAge * 8.f);
-			Text(JudgementText(St.LastJudgement), Cx, Hw.StrikeY - Unit * 1.3f - JAge * 50.f, 15.f * Pop,
+			Text(JudgementText(St.LastJudgement), Cx, Hw.StrikeY - Unit * 1.3f - JAge * 50.f, 16.f * Pop,
 				WithAlpha(JudgementColor(St.LastJudgement), A), EAlign::Center, true, 1.f, 0.f);
 		}
 
-		// Name plate under the column: the instrument on a bar of its color, the player's name below.
-		const bool bOnline = Now - St.LastSeen < 3.0;
-		const float PlateY = Hw.StrikeY + Size.Y * 0.55f + (NumSub > 1 ? 17.f : 4.f);
-		float PlateW = FMath::Max(Hw.ColW(0, c) * 0.94f, 40.f);
-		const float PlateH = 22.f;
+		// Name plate: solid in the instrument's color when someone is on it, with their name below.
+		// A faint outline when it's free.
+		const bool bOnline = MM.IsOnline(c);
+		const float PlateW = Hw.ColW(0, c);
+		const float PlateH = 24.f;
 		const FString Label = Cfg.Label.ToUpper();
-		float LabelSize = 14.f;
-		while (LabelSize > 8.f && Measure(Label, LabelSize, true).X > PlateW - 6.f) LabelSize -= 0.5f;
-		// A narrow column's plate may reach into the gutters so the whole name shows.
-		PlateW = FMath::Max(PlateW, FMath::Min(Measure(Label, LabelSize, true).X + 6.f, Hw.ColW(0, c) + Hw.Width(0) * Hw.Gap));
-		// Pulses when it just connected, flashes on a hit.
-		const float Joined = (float)FMath::Clamp(1.0 - (Now - St.ConnectedTime) / 2.0, 0.0, 1.0);
-		const float Flash = FMath::Max((float)FMath::Clamp(1.0 - (Now - St.LastHit) / 0.25, 0.0, 1.0),
-			Joined * (0.5f + 0.5f * FMath::Sin((float)(Now - St.ConnectedTime) * 14.f)));
-		if (Joined > 0.f) Tile(GlowTex, FVector2D(Cx, PlateY + PlateH * 0.5f), FVector2D(PlateW * 1.6f, PlateH * 4.f), WithAlpha(Col, Joined), true);
-		Rect(Cx - PlateW * 0.5f, PlateY, PlateW, PlateH, WithAlpha(FMath::Lerp(Col * 0.85f, White, 0.35f * Flash), bOnline ? 1.f : 0.55f));
-		Rect(Cx - PlateW * 0.5f, PlateY, PlateW, 2.f, WithAlpha(White, 0.35f));
-		FlushShapes();
-		Text(Label, Cx, PlateY + (PlateH - LabelSize * 1.25f) * 0.5f, LabelSize, FLinearColor(0.04f, 0.02f, 0.08f), EAlign::Center, true, 0.f, 0.f);
+		const float LabelSize = FitText(Label, 14.f, 8.f, PlateW - 8.f, true);
+		const float LabelY = PlateY + (PlateH - Measure(Label, LabelSize, true).Y) * 0.5f;
+		if (bOnline)
+		{
+			// Pulses when it just connected, flashes on a hit.
+			const float Joined = (float)FMath::Clamp(1.0 - (Now - St.ConnectedTime) / 2.0, 0.0, 1.0);
+			const float Flash = FMath::Max((float)FMath::Clamp(1.0 - (Now - St.LastHit) / 0.25, 0.0, 1.0),
+				Joined * (0.5f + 0.5f * FMath::Sin((float)(Now - St.ConnectedTime) * 14.f)));
+			if (Joined > 0.f) Tile(GlowTex, FVector2D(Cx, PlateY + PlateH * 0.5f), FVector2D(PlateW * 1.6f, PlateH * 4.f), WithAlpha(Col, Joined), true);
+			Rect(Cx - PlateW * 0.5f, PlateY, PlateW, PlateH, FMath::Lerp(Col * 0.9f, White, 0.35f * Flash));
+			Rect(Cx - PlateW * 0.5f, PlateY, PlateW, 2.f, WithAlpha(White, 0.35f));
+			Text(Label, Cx, LabelY, LabelSize, FLinearColor(0.04f, 0.02f, 0.08f), EAlign::Center, true, 0.f, 0.f);
 
-		FString Who = !St.PlayerName.IsEmpty() ? St.PlayerName : (bOnline ? FString(TEXT("connected")) : FString(TEXT("no player")));
-		float WhoSize = 11.f;
-		while (WhoSize > 8.f && Measure(Who, WhoSize, false).X > PlateW + 10.f) WhoSize -= 1.f;
-		Text(Who, Cx + 6.f, PlateY + PlateH + 3.f, WhoSize, bOnline ? FMath::Lerp(Col, White, 0.5f) : Dim * 0.8f, EAlign::Center, false, 0.f, 1.f);
-		const float WhoW = Measure(Who, WhoSize, false).X;
-		const FVector2D Dot(Cx + 6.f - WhoW * 0.5f - 8.f, PlateY + PlateH + 3.f + WhoSize * 0.65f);
-		Tile(DiscTex, Dot, FVector2D(7, 7), bOnline ? Online : Offline);
-		if (bOnline) Tile(GlowTex, Dot, FVector2D(18, 18), WithAlpha(Online, 0.6f), true);
+			FString Who = St.PlayerName;
+			const float WhoSize = FitText(Who, 13.f, 8.5f, PlateW + 6.f, false);
+			while (Who.Len() > 3 && Measure(Who, WhoSize, false).X > PlateW + 10.f) Who = Who.LeftChop(Who.EndsWith(TEXT("..")) ? 3 : 1).TrimEnd() + TEXT("..");
+			Text(Who, Cx, PlateY + PlateH + 3.f, WhoSize, FMath::Lerp(Col, White, 0.6f), EAlign::Center, false, 0.f, 1.f);
+		}
+		else
+		{
+			const float A = FMath::Lerp(0.35f, 0.85f, L);
+			Rect(Cx - PlateW * 0.5f, PlateY, PlateW, PlateH, WithAlpha(Col * 0.35f, 0.55f * A));
+			Rect(Cx - PlateW * 0.5f, PlateY, PlateW, 2.f, WithAlpha(Col, 0.8f * A));
+			Text(Label, Cx, LabelY, LabelSize, WithAlpha(FMath::Lerp(Col, White, 0.25f), A), EAlign::Center, true, 0.f, 1.f);
+		}
 	}
 }
 
+
 // ================================================================ side panels
 
-void AMusicMachineHUD::DrawRightPanel(UMusicMachineSubsystem& MM, float X, float Y, float W, double Now)
+void AMusicMachineHUD::DrawBandList(UMusicMachineSubsystem& MM, float X, float Y, float W, double Now)
 {
-	const UMusicMachineSettings* S = UMusicMachineSettings::Get();
-	const TArray<FMMInstrumentConfig>& Instruments = S->Instruments;
+	const TArray<FMMInstrumentConfig>& Instruments = UMusicMachineSettings::Get()->Instruments;
 	const TArray<FMMInstrumentState>& States = MM.GetStates();
 
-	Text(TEXT("NOW PLAYING"), X, Y, 12.f, Dim, EAlign::Left, true);
-	Text(S->SongTitle, X, Y + 16.f, 26.f, TextCol, EAlign::Left, true, 2.f, 2.f);
-	Text(S->SongArtist, X, Y + 52.f, 14.f, Dim, EAlign::Left, false);
-
-	Text(TEXT("THE BAND"), X, Y + 92.f, 12.f, Dim, EAlign::Left, true);
-	const float RowH = 40.f;
-	float RY = Y + 112.f;
+	Text(TEXT("THE BAND"), X, Y, 14.f, Dim, EAlign::Left, true, 0.f, 1.f);
+	const float RowH = 46.f;
+	float RY = Y + 28.f;
 	for (int32 c = 0; c < FMath::Min(Instruments.Num(), States.Num()); ++c)
 	{
 		const FMMInstrumentConfig& Cfg = Instruments[c];
 		const FMMInstrumentState& St = States[c];
-		const bool bOnline = Now - St.LastSeen < 3.0;
+		const bool bOnline = MM.IsOnline(c);
 		const float Flash = FMath::Clamp(1.0 - (Now - St.LastHit) / 0.25, 0.0, 1.0);
 
-		Rect(X, RY, W, RowH - 4.f, FMath::Lerp(PanelCol, WithAlpha(Cfg.Color * 0.35f, 0.8f), Flash));
-		Rect(X, RY, 5.f, RowH - 4.f, Cfg.Color);
-		Text(Cfg.Label, X + 14.f, RY + 2.f, 14.f, TextCol, EAlign::Left, true);
-		FString Who = !St.PlayerName.IsEmpty() ? St.PlayerName : (bOnline ? FString(TEXT("connected")) : FString(TEXT("waiting for player")));
+		Rect(X, RY, W, RowH - 5.f, FMath::Lerp(PanelCol, WithAlpha(Cfg.Color * 0.35f, 0.8f), bOnline ? FMath::Max(0.45f, Flash) : Flash));
+		Rect(X, RY, 5.f, RowH - 5.f, WithAlpha(Cfg.Color, bOnline ? 1.f : 0.45f));
+		Text(Cfg.Label.ToUpper(), X + 16.f, RY + 2.f, 14.f, bOnline ? TextCol : Dim, EAlign::Left, true, 0.f, 1.f);
+		FString Who = bOnline ? (St.PlayerName.IsEmpty() ? FString(TEXT("connected")) : St.PlayerName) : FString(TEXT("waiting for player"));
 		if (bOnline)
 		{
 			// How it's connected: the board itself on Wi-Fi, a laptop sketch, or both.
@@ -772,59 +816,124 @@ void AMusicMachineHUD::DrawRightPanel(UMusicMachineSubsystem& MM, float X, float
 			Who += bBoard && bSketch ? TEXT("  - Wi-Fi + laptop") : bBoard ? TEXT("  - Wi-Fi") : bSketch ? TEXT("  - laptop") : TEXT("");
 			if (MM.IsPartMuted(c)) Who += TEXT("  - plays the part");
 		}
-		Text(Who, X + 14.f, RY + 19.f, 10.f, bOnline ? Dim : Dim * 0.7f, EAlign::Left, false, 0.f, 0.f);
+		Text(Who, X + 16.f, RY + 22.f, FitText(Who, 11.f, 8.f, W - 46.f, false), bOnline ? FMath::Lerp(Dim, White, 0.4f) : Dim * 0.75f, EAlign::Left, false, 0.f, 0.f);
 
-		Tile(DiscTex, FVector2D(X + W - 14.f, RY + RowH * 0.5f - 2.f), FVector2D(8, 8), bOnline ? Online : Offline);
+		const FVector2D Dot(X + W - 17.f, RY + (RowH - 5.f) * 0.5f);
+		if (bOnline) Tile(GlowTex, Dot, FVector2D(26, 26), WithAlpha(Online, 0.7f), true);
+		Tile(DiscTex, Dot, FVector2D(9, 9), bOnline ? Online : WithAlpha(Dim, 0.35f));
 		RY += RowH;
 	}
-
-	// Music and note speed
-	RY += 14.f;
-	Text(!MM.IsMusicOn() ? TEXT("MUSIC  OFF") : MM.IsMusicLoading() ? TEXT("MUSIC  LOADING...") : TEXT("MUSIC  ON"), X, RY, 12.f, MM.IsMusicOn() ? Online : Dim, EAlign::Left, true);
-	Text(TEXT("M to toggle"), X + W, RY, 11.f, Dim, EAlign::Right, false, 0.f, 0.f);
-	RY += 22.f;
-	const float Look = MM.GetLookahead();
-	const TCHAR* Speed = Look >= 5.5f ? TEXT("very slow") : Look >= 3.5f ? TEXT("slow") : Look >= 2.4f ? TEXT("normal") : TEXT("fast");
-	Text(FString::Printf(TEXT("NOTE SPEED  %s"), Speed), X, RY, 12.f, TextCol, EAlign::Left, true);
-	Text(TEXT("-  slower    =  faster"), X + W, RY, 11.f, Dim, EAlign::Right, false, 0.f, 0.f);
-	RY += 30.f;
-	Text(TEXT("SPACE start / stop    R restart"), X, RY, 11.f, Dim, EAlign::Left, false, 0.f, 0.f);
-	Text(UMusicMachineSubsystem::HasPractice() ? TEXT("T tracks    TAB practice on the keyboard") : TEXT("T tracks    1-9 test an instrument"),
-		X, RY + 16.f, 11.f, Dim, EAlign::Left, false, 0.f, 0.f);
 	FlushShapes();
+	Text(TEXT("Press I for setup and keys"), X + W, RY + 8.f, 11.f, Dim * 0.8f, EAlign::Right, false, 0.f, 0.f);
 }
 
-void AMusicMachineHUD::DrawTopBar(UMusicMachineSubsystem& MM, float W, double Now)
+/** For whoever sets up the Music Machine (I key): the address, the music, and every key. Hidden during a show. */
+void AMusicMachineHUD::DrawInfo(UMusicMachineSubsystem& MM, double Now)
 {
 	const UMusicMachineSettings* S = UMusicMachineSettings::Get();
-	const double T = MM.GetSongTime();
-	const float Len = FMath::Max(MM.GetSongLength(), 1.f);
-	const float Progress = FMath::Clamp(T / Len, 0.0, 1.0);
-
-	Rect(0, 0, W, 6, FLinearColor(0.1f, 0.08f, 0.2f, 0.9f));
-	const int32 Steps = 32;
-	for (int32 i = 0; i < Steps; ++i)
-	{
-		const float F0 = Progress * i / Steps, F1 = Progress * (i + 1) / Steps;
-		Rect(W * F0, 0, W * (F1 - F0) + 1, 6, Rainbow(F0 * 2.f - Now * 0.1f));
-	}
-
-	Text(TEXT("MUSIC MACHINE"), 28.f, 18.f, 18.f, TextCol, EAlign::Left, true, 2.f, 2.f);
-	Text(FString::Printf(TEXT("%s / %s"), *FormatTime(T), *FormatTime(Len)), W * 0.5f, 16.f, 16.f, TextCol, EAlign::Center, true, 1.f, 2.f);
 	// The hotspot can come on after the game starts, so look again now and then.
 	if (Now >= NextIpCheck)
 	{
 		NextIpCheck = Now + 5.0;
 		UpdateLocalIp();
 	}
-	Text(FString::Printf(TEXT("SEND TO  %s : %d"), *LocalIp, S->OscPort), W - 28.f, 16.f, 13.f, TextCol, EAlign::Right, true);
-	const FString Net = bLocalIpIsHotspot
-		? FString::Printf(TEXT("%s hotspot on  -  %s"), *S->WifiName, *MM.GetNetworkStatus())
-		: MM.GetNetworkStatus();
-	Text(Net, W - 28.f, 36.f, 11.f, bLocalIpIsHotspot ? Online : Dim, EAlign::Right, false, 0.f, 0.f);
 
+	struct FLine { FString Left, Right; };
+	const TArray<FLine> Setup = {
+		{ TEXT("Send to"), FString::Printf(TEXT("%s : %d"), *LocalIp, S->OscPort) },
+		{ TEXT("Network"), bLocalIpIsHotspot ? FString::Printf(TEXT("%s hotspot on"), *S->WifiName) : MM.GetNetworkStatus() },
+		{ TEXT("Music"), !MM.IsMusicEnabled() ? TEXT("off") : MM.IsMusicLoading() ? TEXT("loading...") : MM.IsMusicOn() ? TEXT("on") : TEXT("not available") },
+		{ TEXT("Note speed"), NoteSpeedText(MM.GetLookahead()) },
+	};
+	TArray<FLine> Keys = {
+		{ TEXT("SPACE"), TEXT("start or stop the song") },
+		{ TEXT("R"), TEXT("restart") },
+		{ TEXT("M"), TEXT("music on or off") },
+		{ TEXT("-  ="), TEXT("slower or faster notes") },
+		{ TEXT("1 to 9"), TEXT("test an instrument") },
+		{ TEXT("T"), TEXT("list the song's tracks") },
+		{ TEXT("I"), TEXT("hide this") },
+	};
+	if (UMusicMachineSubsystem::HasPractice()) Keys.Insert({ TEXT("TAB"), TEXT("play on the keyboard") }, 5);
+
+	const float X = 28.f, Y = 92.f, PW = 350.f, Row = 23.f, Col2 = X + 118.f;
+	const float PH = 34.f + Setup.Num() * Row + 44.f + Keys.Num() * Row + 14.f;
+	Rect(X, Y, PW, PH, FLinearColor(0.03f, 0.02f, 0.08f, 0.94f));
+	Rect(X, Y, PW, 2.f, WithAlpha(Rainbow(Now * 0.1f), 0.8f), true);
+	float RY = Y + 10.f;
+	auto Section = [&](const TCHAR* Title, const TArray<FLine>& Lines)
+	{
+		Text(Title, X + 16.f, RY, 11.f, Dim, EAlign::Left, true, 0.f, 0.f);
+		RY += 24.f;
+		for (const FLine& L : Lines)
+		{
+			Text(L.Left, X + 16.f, RY, 13.f, Gold, EAlign::Left, true, 0.f, 0.f);
+			Text(L.Right, Col2, RY, FitText(L.Right, 13.f, 9.f, X + PW - Col2 - 12.f, false), TextCol, EAlign::Left, false, 0.f, 0.f);
+			RY += Row;
+		}
+	};
+	Section(TEXT("SETUP"), Setup);
+	RY += 20.f;
+	Section(TEXT("KEYS"), Keys);
 	FlushShapes();
 }
+
+/** A short note under the clock when the note speed or the music is changed. */
+void AMusicMachineHUD::DrawToast(UMusicMachineSubsystem& MM, float Cx, double Now)
+{
+	const float Look = MM.GetLookahead();
+	const bool bMusic = MM.IsMusicEnabled();
+	if (ToastLook < 0.f)
+	{
+		ToastLook = Look;  // first frame: nothing has changed yet
+		bToastMusic = bMusic;
+	}
+	if (Look != ToastLook)
+	{
+		Toast = FString(TEXT("NOTE SPEED:  ")) + NoteSpeedText(Look).ToUpper();
+		ToastTime = Now;
+	}
+	else if (bMusic != bToastMusic)
+	{
+		Toast = bMusic ? TEXT("MUSIC ON") : TEXT("MUSIC OFF");
+		ToastTime = Now;
+	}
+	ToastLook = Look;
+	bToastMusic = bMusic;
+
+	const float A = FMath::Clamp((1.8f - float(Now - ToastTime)) / 0.4f, 0.f, 1.f);
+	if (A <= 0.f) return;
+	const float PW = Measure(Toast, 15.f, true).X + 40.f;
+	Rect(Cx - PW * 0.5f, 58.f, PW, 34.f, FLinearColor(0.03f, 0.02f, 0.08f, 0.88f * A));
+	Rect(Cx - PW * 0.5f, 90.f, PW, 2.f, WithAlpha(Gold, 0.8f * A));
+	Text(Toast, Cx, 64.f, 15.f, WithAlpha(TextCol, A), EAlign::Center, true, 0.f, 0.f);
+}
+
+
+void AMusicMachineHUD::DrawTopBar(UMusicMachineSubsystem& MM, float W, double Now, float Song)
+{
+	const UMusicMachineSettings* S = UMusicMachineSettings::Get();
+	Text(TEXT("MUSIC MACHINE"), 28.f, 18.f, 18.f, TextCol, EAlign::Left, true, 2.f, 2.f);
+	if (Song <= 0.f) return;
+
+	// Only with a song on: its name, the clock and how far along it is.
+	const float Len = FMath::Max(MM.GetSongLength(), 1.f);
+	const double T = FMath::Min(MM.GetSongTime(), (double)Len);
+	const float Progress = FMath::Clamp(T / Len, 0.0, 1.0);
+
+	Rect(0, 0, W, 6, FLinearColor(0.1f, 0.08f, 0.2f, 0.9f * Song));
+	const int32 Steps = 32;
+	for (int32 i = 0; i < Steps; ++i)
+	{
+		const float F0 = Progress * i / Steps, F1 = Progress * (i + 1) / Steps;
+		Rect(W * F0, 0, W * (F1 - F0) + 1, 6, WithAlpha(Rainbow(F0 * 2.f - Now * 0.1f), Song));
+	}
+	Text(FString::Printf(TEXT("%s / %s"), *FormatTime(T), *FormatTime(Len)), W * 0.5f, 16.f, 16.f, WithAlpha(TextCol, Song), EAlign::Center, true, 1.f, 2.f);
+	Text(S->SongTitle, W - 28.f, 16.f, 18.f, WithAlpha(TextCol, Song), EAlign::Right, true, 2.f, 2.f);
+	Text(S->SongArtist, W - 28.f, 43.f, 12.f, WithAlpha(Dim, Song), EAlign::Right, false, 0.f, 1.f);
+	FlushShapes();
+}
+
 
 // ================================================================ overlays
 
@@ -850,7 +959,7 @@ void AMusicMachineHUD::UpdatePopups(UMusicMachineSubsystem& MM, double Now)
 	while (Popups.Num() > 3) Popups.RemoveAt(0);
 }
 
-void AMusicMachineHUD::DrawOverlay(UMusicMachineSubsystem& MM, float W, float H, double Now)
+void AMusicMachineHUD::DrawOverlay(UMusicMachineSubsystem& MM, float Cx, float W, float H, double Now)
 {
 	const UMusicMachineSettings* S = UMusicMachineSettings::Get();
 	const double T = MM.GetSongTime();
@@ -863,8 +972,8 @@ void AMusicMachineHUD::DrawOverlay(UMusicMachineSubsystem& MM, float W, float H,
 		const float Age = Now - P.Start;
 		const float A = FMath::Clamp((1.8f - Age) / 0.5f, 0.f, 1.f);
 		const float Pop = 1.f + 0.4f * FMath::Max(0.f, 1.f - Age * 6.f);
-		Tile(GlowTex, FVector2D(W * 0.5f, PY + 22.f), FVector2D(520.f, 110.f), WithAlpha(P.Color * 0.5f, A * 0.7f), true);
-		Text(P.Text, W * 0.5f, PY, 30.f * Pop, WithAlpha(P.Color, A), EAlign::Center, true, 2.f, 3.f);
+		Tile(GlowTex, FVector2D(Cx, PY + 22.f), FVector2D(520.f, 110.f), WithAlpha(P.Color * 0.5f, A * 0.7f), true);
+		Text(P.Text, Cx, PY, 30.f * Pop, WithAlpha(P.Color, A), EAlign::Center, true, 2.f, 3.f);
 		PY += 56.f;
 	}
 
@@ -875,15 +984,15 @@ void AMusicMachineHUD::DrawOverlay(UMusicMachineSubsystem& MM, float W, float H,
 			const float Left = StartAt - T;
 			const int32 Count = FMath::CeilToInt(Left);
 			const float Frac = Left - (Count - 1);  // 1 -> 0 within each second
-			Text(TEXT("GET READY"), W * 0.5f, H * 0.30f, 24.f, TextCol, EAlign::Center, true, 2.f, 2.f);
-			Tile(GlowTex, FVector2D(W * 0.5f, H * 0.46f), FVector2D(380, 380) * (0.7f + 0.5f * Frac), WithAlpha(Rainbow(Count * 0.18f), 0.6f * Frac), true);
-			Text(FString::FromInt(Count), W * 0.5f, H * 0.46f - 80.f * (0.8f + 0.4f * Frac), 110.f * (0.8f + 0.4f * Frac),
+			Text(TEXT("GET READY"), Cx, H * 0.30f, 24.f, TextCol, EAlign::Center, true, 2.f, 2.f);
+			Tile(GlowTex, FVector2D(Cx, H * 0.46f), FVector2D(380, 380) * (0.7f + 0.5f * Frac), WithAlpha(Rainbow(Count * 0.18f), 0.6f * Frac), true);
+			Text(FString::FromInt(Count), Cx, H * 0.46f - 80.f * (0.8f + 0.4f * Frac), 110.f * (0.8f + 0.4f * Frac),
 				WithAlpha(Rainbow(Count * 0.18f, 0.5f), FMath::Min(1.f, Frac * 3.f)), EAlign::Center, true, 4.f, 4.f);
 		}
 		else if (T - StartAt < 0.8)
 		{
 			const float Age = T - StartAt;
-			Text(TEXT("ROCK!"), W * 0.5f, H * 0.38f - Age * 40.f, 96.f * (1.f + Age * 0.5f), WithAlpha(Gold, 1.f - Age / 0.8f), EAlign::Center, true, 4.f, 4.f);
+			Text(TEXT("ROCK!"), Cx, H * 0.38f - Age * 40.f, 96.f * (1.f + Age * 0.5f), WithAlpha(Gold, 1.f - Age / 0.8f), EAlign::Center, true, 4.f, 4.f);
 		}
 	}
 	else if (MM.IsFinished())
@@ -892,28 +1001,41 @@ void AMusicMachineHUD::DrawOverlay(UMusicMachineSubsystem& MM, float W, float H,
 	}
 	else
 	{
-		// Title card
-		Quad(FVector2D(0, H * 0.24f), FVector2D(W, H * 0.24f), FVector2D(W, H * 0.62f), FVector2D(0, H * 0.62f),
-			FLinearColor(0.02f, 0.01f, 0.05f, 0.0f), FLinearColor(0.02f, 0.01f, 0.05f, 0.0f));
-		Rect(0, H * 0.27f, W, H * 0.30f, FLinearColor(0.02f, 0.01f, 0.06f, 0.72f));
-		Rect(0, H * 0.27f, W, 2, WithAlpha(Rainbow(Now * 0.1f), 0.8f), true);
-		Rect(0, H * 0.57f - 2, W, 2, WithAlpha(Rainbow(Now * 0.1f + 0.5f), 0.8f), true);
+		// Title card: a dark band behind the title, fading out at both ends so it never cuts across the band list.
+		const float Top = H * 0.26f, CardH = UMusicMachineSubsystem::HasPractice() ? 274.f : 232.f;
+		auto Band = [&](float Y, float Height, const FLinearColor& C, bool bAdd)
+		{
+			const float Out = FMath::Min(630.f, Cx - 28.f), In = Out * 0.5f;
+			Rect(Cx - In, Y, In * 2.f, Height, C, bAdd);
+			Quad(FVector2D(Cx - In, Y), FVector2D(Cx - In, Y + Height), FVector2D(Cx - Out, Y + Height), FVector2D(Cx - Out, Y), C, WithAlpha(C, 0.f), bAdd);
+			Quad(FVector2D(Cx + In, Y), FVector2D(Cx + In, Y + Height), FVector2D(Cx + Out, Y + Height), FVector2D(Cx + Out, Y), C, WithAlpha(C, 0.f), bAdd);
+		};
+		Band(Top, CardH, FLinearColor(0.02f, 0.01f, 0.06f, 0.82f), false);
+		Band(Top, 2.f, WithAlpha(Rainbow(Now * 0.1f), 0.8f), true);
+		Band(Top + CardH - 2.f, 2.f, WithAlpha(Rainbow(Now * 0.1f + 0.5f), 0.8f), true);
 
 		// Title with each letter in its own rainbow color
 		const FString Title = S->SongTitle.ToUpper();
-		const float Size = 64.f;
+		const float Size = FitText(Title, 64.f, 24.f, 900.f, true);
 		const float TotalW = Measure(Title, Size, true, 3.f).X;
-		float LX = W * 0.5f - TotalW * 0.5f;
+		float LX = Cx - TotalW * 0.5f;
 		for (int32 i = 0; i < Title.Len(); ++i)
 		{
 			const FString Ch = Title.Mid(i, 1);
-			const float Bob = 6.f * FMath::Sin(Now * 3.f + i * 0.5f);
-			Text(Ch, LX, H * 0.30f + Bob, Size, Rainbow(i * 0.08f - Now * 0.15f, 0.7f), EAlign::Left, true, 3.f, 4.f);
+			const float Bob = 5.f * FMath::Sin(Now * 3.f + i * 0.5f);
+			Text(Ch, LX, Top + 14.f + Bob, Size, Rainbow(i * 0.08f - Now * 0.15f, 0.7f), EAlign::Left, true, 3.f, 4.f);
 			LX += Measure(Ch, Size, true, 3.f).X;
 		}
-		Text(S->SongArtist.ToUpper(), W * 0.5f, H * 0.30f + 86.f, 18.f, Dim, EAlign::Center, true, 0.f, 2.f);
-		const float Blink = 0.55f + 0.45f * FMath::Sin(Now * 4.f);
-		Text(TEXT("PRESS SPACE TO START"), W * 0.5f, H * 0.30f + 130.f, 26.f, WithAlpha(Gold, Blink), EAlign::Center, true, 2.f, 3.f);
+		Text(S->SongArtist.ToUpper(), Cx, Top + 122.f, 17.f, Dim, EAlign::Center, true, 0.f, 2.f);
+		const float Blink = 0.65f + 0.35f * FMath::Sin(Now * 4.f);
+		if (MM.IsMusicEnabled() && MM.IsMusicLoading())
+		{
+			Text(TEXT("GETTING THE MUSIC READY..."), Cx, Top + 170.f, 22.f, WithAlpha(TextCol, Blink), EAlign::Center, true, 2.f, 3.f);
+		}
+		else
+		{
+			Text(TEXT("PRESS SPACE TO START"), Cx, Top + 167.f, 26.f, WithAlpha(Gold, Blink), EAlign::Center, true, 2.f, 3.f);
+		}
 		const int32 Practice = MM.GetPracticeColumn();
 		if (S->Instruments.IsValidIndex(Practice))
 		{
@@ -922,67 +1044,83 @@ void AMusicMachineHUD::DrawOverlay(UMusicMachineSubsystem& MM, float W, float H,
 				: Cfg.NumLanes() == 1 ? FString(TEXT("play it with A"))
 				: FString::Printf(TEXT("play it with the keys A to %s"), *FString(TEXT("ASDFGHJ")).Mid(FMath::Min(Cfg.NumLanes(), 7) - 1, 1));
 			Text(FString::Printf(TEXT("PRACTICE  %s:  %s    TAB next instrument"), *Cfg.Label.ToUpper(), *How),
-				W * 0.5f, H * 0.30f + 170.f, 15.f, FMath::Lerp(Cfg.Color, White, 0.4f), EAlign::Center, true, 0.f, 1.f);
+				Cx, Top + 226.f, 15.f, FMath::Lerp(Cfg.Color, White, 0.4f), EAlign::Center, true, 0.f, 1.f);
 		}
 		else if (UMusicMachineSubsystem::HasPractice())
 		{
-			Text(TEXT("No board?  Press TAB to play an instrument on the keyboard"), W * 0.5f, H * 0.30f + 170.f, 15.f, TextCol, EAlign::Center, true, 0.f, 1.f);
+			Text(TEXT("No board?  Press TAB to play an instrument on the keyboard"), Cx, Top + 226.f, 15.f, TextCol, EAlign::Center, true, 0.f, 1.f);
 		}
-		else
-		{
-			Text(TEXT("Keys 1-9 test an instrument    - and = change the note speed"), W * 0.5f, H * 0.30f + 172.f, 13.f, Dim, EAlign::Center, false, 0.f, 0.f);
-		}
-		DrawConnectHelp(MM, W, H, Now);
+		DrawConnectHelp(MM, Cx, Top + CardH + 22.f, Now);
 	}
 
-	// "DRUMS CONNECTED!" banners, one per instrument that just joined
+	// "DRUMS CONNECTED!" when an instrument joins. Several at once share one banner, so it never covers the title.
 	{
 		const TArray<FMMInstrumentConfig>& Instruments = S->Instruments;
 		const TArray<FMMInstrumentState>& States = MM.GetStates();
-		float BY = H * 0.135f;
+		TArray<int32> Joined;
+		double Newest = -1e9;
 		for (int32 c = 0; c < FMath::Min(Instruments.Num(), States.Num()); ++c)
 		{
 			const double Age = Now - States[c].ConnectedTime;
 			if (Age < 0.0 || Age > 3.0) continue;
-			const float In = FMath::Clamp((float)Age / 0.15f, 0.f, 1.f);
-			const float A = FMath::Clamp((3.f - (float)Age) / 0.4f, 0.f, 1.f) * In;
-			const float Pop = 1.f + 0.25f * FMath::Max(0.f, 1.f - (float)Age * 5.f);
-			const FString Big = Instruments[c].Label.ToUpper() + TEXT("  CONNECTED!");
-			const FString Small = States[c].PlayerName.IsEmpty() ? FString() : States[c].PlayerName;
-			const float Size = 26.f * Pop;
-			const float BW = Measure(Big, Size, true).X + 48.f, BH = Small.IsEmpty() ? 44.f : 62.f;
-			Tile(GlowTex, FVector2D(W * 0.5f, BY + BH * 0.5f), FVector2D(BW * 1.5f, BH * 3.f), WithAlpha(Instruments[c].Color, 0.7f * A), true);
-			Rect(W * 0.5f - BW * 0.5f, BY, BW, BH, WithAlpha(Instruments[c].Color, 0.95f * A));
-			Rect(W * 0.5f - BW * 0.5f, BY, BW, 3.f, WithAlpha(White, 0.5f * A));
-			FlushShapes();
-			Text(Big, W * 0.5f, BY + 6.f, Size, WithAlpha(FLinearColor(0.04f, 0.02f, 0.08f), A), EAlign::Center, true, 0.f, 0.f);
-			if (!Small.IsEmpty()) Text(Small, W * 0.5f, BY + 38.f, 14.f, WithAlpha(FLinearColor(0.04f, 0.02f, 0.08f), A * 0.85f), EAlign::Center, false, 0.f, 0.f);
-			BY += BH + 8.f;
+			Joined.Add(c);
+			Newest = FMath::Max(Newest, States[c].ConnectedTime);
+		}
+		if (Joined.Num() > 0)
+		{
+			const float Age = float(Now - Newest);
+			const float A = FMath::Clamp((3.f - Age) / 0.4f, 0.f, 1.f) * FMath::Clamp(Age / 0.15f, 0.f, 1.f);
+			const float Pop = 1.f + 0.25f * FMath::Max(0.f, 1.f - Age * 5.f);
+			const FLinearColor Col = Joined.Num() == 1 ? Instruments[Joined[0]].Color : Online;
+			const FLinearColor Ink(0.04f, 0.02f, 0.08f);
+			FString Big, Small;
+			if (Joined.Num() == 1)
+			{
+				Big = Instruments[Joined[0]].Label.ToUpper() + TEXT("  CONNECTED!");
+				Small = States[Joined[0]].PlayerName;
+			}
+			else
+			{
+				Big = FString::Printf(TEXT("%d INSTRUMENTS CONNECTED!"), Joined.Num());
+				for (int32 c : Joined) Small += (Small.IsEmpty() ? TEXT("") : TEXT(",  ")) + Instruments[c].Label.ToUpper();
+			}
+			const float BY = H * 0.135f, BH = Small.IsEmpty() ? 46.f : 68.f;
+			const float SmallSize = FitText(Small, 13.f, 9.f, 760.f, false);
+			const float BW = FMath::Max(Measure(Big, 26.f * Pop, true).X, Measure(Small, SmallSize, false).X) + 48.f;
+			Tile(GlowTex, FVector2D(Cx, BY + BH * 0.5f), FVector2D(BW * 1.5f, BH * 3.f), WithAlpha(Col, 0.7f * A), true);
+			Rect(Cx - BW * 0.5f, BY, BW, BH, WithAlpha(Col, 0.95f * A));
+			Rect(Cx - BW * 0.5f, BY, BW, 3.f, WithAlpha(White, 0.5f * A));
+			Text(Big, Cx, BY + 4.f, 26.f * Pop, WithAlpha(Ink, A), EAlign::Center, true, 0.f, 0.f);
+			Text(Small, Cx, BY + 43.f, SmallSize, WithAlpha(Ink, A * 0.85f), EAlign::Center, false, 0.f, 0.f);
 		}
 	}
 
-	// Instruments sending an id that isn't in the list
-	float UY = H - 60.f;
-	for (const TPair<FString, double>& Unknown : MM.GetUnknownInstruments())
+	// Instruments sending an id that isn't in the list. A setup problem, so it stays out of the show.
+	if (!MM.IsPlaying() || bShowInfo)
 	{
-		if (Now - Unknown.Value > 10.0) continue;
-		Text(FString::Printf(TEXT("Unknown instrument %s (check MM_INSTRUMENT)"), *Unknown.Key), W * 0.5f, UY, 13.f, FLinearColor(1.f, 0.45f, 0.5f), EAlign::Center, true);
-		UY -= 20.f;
+		float UY = H - 34.f;
+		for (const TPair<FString, double>& Unknown : MM.GetUnknownInstruments())
+		{
+			if (Now - Unknown.Value > 10.0) continue;
+			Text(FString::Printf(TEXT("Unknown instrument %s (check MM_INSTRUMENT)"), *Unknown.Key), Cx, UY, 13.f, FLinearColor(1.f, 0.45f, 0.5f), EAlign::Center, true);
+			UY -= 20.f;
+		}
 	}
 	FlushShapes();
 }
 
-void AMusicMachineHUD::DrawConnectHelp(UMusicMachineSubsystem& MM, float W, float H, double Now)
+
+void AMusicMachineHUD::DrawConnectHelp(UMusicMachineSubsystem& MM, float Cx, float PY, double Now)
 {
 	const UMusicMachineSettings* S = UMusicMachineSettings::Get();
 	if (FirstDrawTime < 0.0) FirstDrawTime = Now;
 
 	int32 Connected = 0;
-	for (const FMMInstrumentState& St : MM.GetStates()) if (Now - St.LastSeen < 3.0) Connected++;
+	for (int32 c = 0; c < MM.GetStates().Num(); ++c) if (MM.IsOnline(c)) Connected++;
 
-	const float PW = FMath::Min(W * 0.56f, 820.f), PH = 104.f;
-	const float PX = W * 0.5f - PW * 0.5f, PY = H * 0.595f;
-	Rect(PX, PY, PW, PH, FLinearColor(0.03f, 0.02f, 0.08f, 0.85f));
+	const float PW = 820.f, PH = 104.f;
+	const float PX = Cx - PW * 0.5f;
+	Rect(PX, PY, PW, PH, FLinearColor(0.03f, 0.02f, 0.08f, 0.88f));
 	Rect(PX, PY, PW, 2.f, WithAlpha(Rainbow(Now * 0.1f + 0.25f), 0.8f), true);
 	FlushShapes();
 
@@ -1003,13 +1141,11 @@ void AMusicMachineHUD::DrawConnectHelp(UMusicMachineSubsystem& MM, float W, floa
 		const FVector2D Dot(SX + 16.f, SY + 20.f);
 		Tile(DiscTex, Dot, FVector2D(30, 30), Gold);
 		FlushShapes();
-		Text(FString::FromInt(i + 1), Dot.X, Dot.Y - 10.f, 16.f, FLinearColor(0.04f, 0.02f, 0.08f), EAlign::Center, true, 0.f, 0.f);
+		const FString Num = FString::FromInt(i + 1);
+		Text(Num, Dot.X, Dot.Y - Measure(Num, 15.f, true).Y * 0.5f, 15.f, FLinearColor(0.04f, 0.02f, 0.08f), EAlign::Center, true, 0.f, 0.f);
 		const float TextW = StepW - 46.f;
-		float TS = 16.f, SS = 12.f;
-		while (TS > 11.f && Measure(Steps[i].Title, TS, true).X > TextW) TS -= 0.5f;
-		while (SS > 9.f && Measure(Steps[i].Sub, SS, false).X > TextW) SS -= 0.5f;
-		Text(Steps[i].Title, SX + 40.f, SY + 2.f, TS, i == 0 ? Gold : TextCol, EAlign::Left, true, 0.f, 1.f);
-		Text(Steps[i].Sub, SX + 40.f, SY + 24.f, SS, i == 0 ? Gold * 0.85f : Dim, EAlign::Left, i == 0, 0.f, 0.f);
+		Text(Steps[i].Title, SX + 40.f, SY + 2.f, FitText(Steps[i].Title, 16.f, 11.f, TextW, true), i == 0 ? Gold : TextCol, EAlign::Left, true, 0.f, 1.f);
+		Text(Steps[i].Sub, SX + 40.f, SY + 26.f, FitText(Steps[i].Sub, 12.f, 9.f, TextW, i == 0), i == 0 ? Gold * 0.85f : Dim, EAlign::Left, i == 0, 0.f, 0.f);
 	}
 
 	// Nothing has connected for a while: the usual reason is this computer isn't on that Wi-Fi.
@@ -1021,54 +1157,70 @@ void AMusicMachineHUD::DrawConnectHelp(UMusicMachineSubsystem& MM, float W, floa
 #else
 		const FString Hint = FString::Printf(TEXT("Nothing yet? Join the %s Wi-Fi on this computer too, or share it from here (see README)."), *S->WifiName);
 #endif
-		float HS = 14.f;
-		while (HS > 10.f && Measure(Hint, HS, true).X > PW - 24.f) HS -= 0.5f;
+		const float HS = FitText(Hint, 14.f, 10.f, PW - 24.f, true);
 		Rect(PX, PY + PH, PW, HS + 16.f, FLinearColor(0.25f, 0.03f, 0.06f, 0.9f));
 		FlushShapes();
-		Text(Hint, W * 0.5f, PY + PH + 7.f, HS, WithAlpha(FLinearColor(1.f, 0.78f, 0.7f), A), EAlign::Center, true, 0.f, 0.f);
+		Text(Hint, Cx, PY + PH + 5.f, HS, WithAlpha(FLinearColor(1.f, 0.78f, 0.7f), A), EAlign::Center, true, 0.f, 0.f);
 	}
 }
+
 
 void AMusicMachineHUD::DrawResults(UMusicMachineSubsystem& MM, float W, float H, double Now)
 {
 	const TArray<FMMInstrumentConfig>& Instruments = UMusicMachineSettings::Get()->Instruments;
 	const TArray<FMMInstrumentState>& States = MM.GetStates();
 
+	// Only the instruments somebody played.
+	TArray<int32> Players;
 	int32 Hit = 0, Judged = 0;
-	for (const FMMInstrumentState& St : States) { Hit += St.Perfects + St.Goods; Judged += St.Perfects + St.Goods + St.Misses; }
-	const float Acc = Judged > 0 ? float(Hit) / Judged : 0.f;
-
-	const float PW = FMath::Min(760.f, W - 80.f), PH = 100.f + States.Num() * 26.f + 150.f;
-	const float PX = W * 0.5f - PW * 0.5f, PY = FMath::Max(60.f, H * 0.5f - PH * 0.5f);
-	Rect(PX, PY, PW, PH, FLinearColor(0.03f, 0.02f, 0.08f, 0.93f));
-	Rect(PX, PY, PW, 3, WithAlpha(Rainbow(Now * 0.1f), 1.f));
-	Rect(PX, PY + PH - 3, PW, 3, WithAlpha(Rainbow(Now * 0.1f + 0.5f), 1.f));
-
-	Text(TEXT("SONG COMPLETE!"), W * 0.5f, PY + 18.f, 40.f, Rainbow(-Now * 0.15f, 0.6f), EAlign::Center, true, 3.f, 3.f);
-	FlushShapes();
-	Text(FString::Printf(TEXT("THE BAND HIT %d OF %d NOTES"), Hit, Judged),
-		W * 0.5f, PY + 80.f, 15.f, Gold, EAlign::Center, true, 1.f, 2.f);
-
-	float RY = PY + 124.f;
-	Text(TEXT("PLAYER"), PX + 30.f, RY, 11.f, Dim, EAlign::Left, true);
-	Text(TEXT("NOTES HIT"), PX + PW * 0.62f, RY, 11.f, Dim, EAlign::Right, true);
-	Text(TEXT("HIT"), PX + PW * 0.78f, RY, 11.f, Dim, EAlign::Right, true);
-	Text(TEXT("BEST STREAK"), PX + PW - 30.f, RY, 11.f, Dim, EAlign::Right, true);
-	RY += 22.f;
 	for (int32 c = 0; c < FMath::Min(Instruments.Num(), States.Num()); ++c)
 	{
 		const FMMInstrumentState& St = States[c];
-		Rect(PX + 20.f, RY + 3.f, 5.f, 16.f, Instruments[c].Color);
-		const FString Name = St.PlayerName.IsEmpty() ? Instruments[c].Label : FString::Printf(TEXT("%s  (%s)"), *Instruments[c].Label, *St.PlayerName);
-		Text(Name, PX + 32.f, RY, 14.f, TextCol, EAlign::Left, true, 0.f, 1.f);
-		Text(FString::Printf(TEXT("%d / %d"), St.Perfects + St.Goods, St.Perfects + St.Goods + St.Misses), PX + PW * 0.62f, RY, 14.f, TextCol, EAlign::Right, true, 0.f, 1.f);
-		const float A = Accuracy(St);
-		Text(A >= 0.f ? FString::Printf(TEXT("%d%%"), FMath::RoundToInt(A * 100.f)) : FString(TEXT("--")), PX + PW * 0.78f, RY, 14.f, TextCol, EAlign::Right, true, 0.f, 1.f);
-		Text(FString::FromInt(St.BestCombo), PX + PW - 30.f, RY, 14.f, TextCol, EAlign::Right, true, 0.f, 1.f);
-		RY += 26.f;
+		const int32 Seen = St.Perfects + St.Goods + St.Misses;
+		if (Seen == 0) continue;
+		Players.Add(c);
+		Hit += St.Perfects + St.Goods;
+		Judged += Seen;
 	}
-	Text(TEXT("PRESS SPACE TO PLAY AGAIN"), W * 0.5f, PY + PH - 44.f, 18.f, WithAlpha(TextCol, 0.6f + 0.4f * FMath::Sin(Now * 4.f)), EAlign::Center, true, 1.f, 2.f);
+
+	Rect(0, 0, W, H, FLinearColor(0.01f, 0.005f, 0.03f, 0.6f));
+	const float RowH = 38.f;
+	const float PW = 820.f, PH = Players.Num() > 0 ? 254.f + Players.Num() * RowH : 190.f;
+	const float PX = W * 0.5f - PW * 0.5f, PY = FMath::Max(50.f, H * 0.5f - PH * 0.5f);
+	Rect(PX, PY, PW, PH, FLinearColor(0.03f, 0.02f, 0.08f, 0.95f));
+	Rect(PX, PY, PW, 3, WithAlpha(Rainbow(Now * 0.1f), 1.f));
+	Rect(PX, PY + PH - 3, PW, 3, WithAlpha(Rainbow(Now * 0.1f + 0.5f), 1.f));
+
+	Text(TEXT("SONG COMPLETE!"), W * 0.5f, PY + 18.f, 42.f, Rainbow(-Now * 0.15f, 0.6f), EAlign::Center, true, 3.f, 3.f);
+	const FString Summary = Players.Num() == 0 ? FString(TEXT("Connect an instrument to play along"))
+		: FString::Printf(TEXT("THE BAND HIT %d OF %d NOTES"), Hit, Judged);
+	Text(Summary, W * 0.5f, PY + 92.f, 18.f, Players.Num() == 0 ? Dim : Gold, EAlign::Center, true, 0.f, 2.f);
+
+	if (Players.Num() > 0)
+	{
+		const float ColNotes = PX + PW * 0.64f, ColHit = PX + PW * 0.78f, ColStreak = PX + PW - 30.f;
+		float RY = PY + 142.f;
+		Text(TEXT("PLAYER"), PX + 40.f, RY, 11.f, Dim, EAlign::Left, true, 0.f, 0.f);
+		Text(TEXT("NOTES HIT"), ColNotes, RY, 11.f, Dim, EAlign::Right, true, 0.f, 0.f);
+		Text(TEXT("SCORE"), ColHit, RY, 11.f, Dim, EAlign::Right, true, 0.f, 0.f);
+		Text(TEXT("BEST STREAK"), ColStreak, RY, 11.f, Dim, EAlign::Right, true, 0.f, 0.f);
+		RY += 24.f;
+		for (int32 c : Players)
+		{
+			const FMMInstrumentState& St = States[c];
+			Rect(PX + 20.f, RY, PW - 40.f, RowH - 5.f, WithAlpha(Instruments[c].Color * 0.35f, 0.45f));
+			Rect(PX + 20.f, RY, 6.f, RowH - 5.f, Instruments[c].Color);
+			const FString Name = St.PlayerName.IsEmpty() ? Instruments[c].Label.ToUpper() : FString::Printf(TEXT("%s   %s"), *Instruments[c].Label.ToUpper(), *St.PlayerName);
+			Text(Name, PX + 40.f, RY + 4.f, FitText(Name, 16.f, 10.f, PW * 0.40f, true), TextCol, EAlign::Left, true, 0.f, 1.f);
+			Text(FString::Printf(TEXT("%d / %d"), St.Perfects + St.Goods, St.Perfects + St.Goods + St.Misses), ColNotes, RY + 4.f, 16.f, TextCol, EAlign::Right, true, 0.f, 1.f);
+			Text(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Accuracy(St) * 100.f)), ColHit, RY + 4.f, 16.f, Gold, EAlign::Right, true, 0.f, 1.f);
+			Text(FString::FromInt(St.BestCombo), ColStreak, RY + 4.f, 16.f, TextCol, EAlign::Right, true, 0.f, 1.f);
+			RY += RowH;
+		}
+	}
+	Text(TEXT("PRESS SPACE TO PLAY AGAIN"), W * 0.5f, PY + PH - 50.f, 18.f, WithAlpha(TextCol, 0.6f + 0.4f * FMath::Sin(Now * 4.f)), EAlign::Center, true, 1.f, 2.f);
 }
+
 
 void AMusicMachineHUD::DrawTrackList(UMusicMachineSubsystem& MM, float W, float H)
 {

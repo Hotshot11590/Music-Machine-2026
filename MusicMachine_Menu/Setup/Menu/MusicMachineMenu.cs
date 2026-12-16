@@ -29,13 +29,13 @@ using System.Windows.Threading;
 [assembly: System.Reflection.AssemblyProduct("Music Machine")]
 [assembly: System.Reflection.AssemblyCompany("IXD Cohort 10")]
 [assembly: System.Reflection.AssemblyCopyright("Made by IXD Cohort 10")]
-[assembly: System.Reflection.AssemblyVersion("3.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.2.0.0")]
 
 namespace MusicMachineMenu
 {
     static class Program
     {
-        public const string Version = "3.0";
+        public const string Version = "3.2";
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
         [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr w);
         [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr w, int how);
@@ -58,7 +58,7 @@ namespace MusicMachineMenu
                 if (args[i] == "--dump")   // for testing: write the game settings file and game options the menu would use
                 {
                     var s = new Settings(); s.Load(Paths.SettingsFile);
-                    File.WriteAllText(args[i + 1], s.BuildGameIni() + "\r\n; game options: " + s.GameArguments(1600, 900) + "\r\n");
+                    File.WriteAllText(args[i + 1], s.BuildGameIni(false) + "\r\n; game options: " + s.GameArguments(1600, 900) + "\r\n");
                     return;
                 }
             }
@@ -517,7 +517,7 @@ namespace MusicMachineMenu
             loading.Add("Opening the road...");
             try
             {
-                settings.InstallGameIni();
+                settings.InstallGameIni(practice != null);
                 OpenGamePage(practice);
                 string id = Guid.NewGuid().ToString("N");
                 ready = new EventWaitHandle(false, EventResetMode.ManualReset, @"Local\MusicMachineReady" + id);
@@ -803,7 +803,7 @@ namespace MusicMachineMenu
             left.Children.Add(Heading("WITHOUT A BOARD", Theme.Lanes[4]));
             left.Children.Add(Bullet("•", "PRACTICE lets you play any instrument on this keyboard. It shows the keys to press.", 22));
             left.Children.Add(Heading("KEYS IN THE GAME", Theme.Lanes[2]));
-            string[,] keyList = { { "SPACE", "start / stop" }, { "R", "restart" }, { "M", "music on / off" }, { "-   =", "slower / faster notes" },
+            string[,] keyList = { { "SPACE", "start / stop" }, { "R", "restart" }, { "M", "music on / off" }, { "I", "setup info and all keys" }, { "-   =", "slower / faster notes" },
                                   { "1 - 9", "test an instrument" }, { "F11", "full screen" }, { "Esc", "game menu" } };
             for (int i = 0; i < keyList.GetLength(0); i++) left.Children.Add(Bullet(keyList[i, 0], keyList[i, 1], 90));
             var leftBox = InfoBox(left, Theme.Lanes[3]); Grid.SetColumn(leftBox, 0); grid.Children.Add(leftBox);

@@ -41,9 +41,10 @@ namespace MusicMachineMenu
     class Settings
     {
         // key, default. The order here is the order in Settings.ini.
+        // AutoPlay has no switch in the menu: the instruments that play by themselves when nobody has them ("theremin,viola", or "none").
         public static readonly string[,] Defaults = {
             { "WindowMode", "Windowed" }, { "Graphics", "Safe" }, { "MaxFps", "Screen" }, { "SmoothMode", "True" }, { "Glow", "True" }, { "Intro", "True" },
-            { "Song", "song.mid" }, { "NoteSpeed", "4" }, { "Difficulty", "Normal" }, { "LeadInSeconds", "3" }, { "StrictLanes", "False" },
+            { "Song", "song.mid" }, { "NoteSpeed", "4" }, { "Difficulty", "Normal" }, { "LeadInSeconds", "3" }, { "StrictLanes", "False" }, { "AutoPlay", "theremin" },
             { "PlayMusic", "True" }, { "SongPlaysEveryPart", "True" }, { "HitSounds", "False" }, { "HitSoundVolume", "0.9" },
             { "LatencyOffsetMs", "0" }, { "MusicOffsetMs", "0" },
             { "AutoHotspot", "True" }, { "WifiName", "MusicMachine" }, { "WifiPassword", "rainbowroad" }, { "Port", "8000" },
@@ -86,7 +87,7 @@ namespace MusicMachineMenu
         static string B(bool b) { return b ? "True" : "False"; }
 
         // The game's own settings that the menu controls (section /Script/MusicMachine.MusicMachineSettings).
-        public Dictionary<string, string> GameValues()
+        public Dictionary<string, string> GameValues(bool practice)
         {
             int[] w; if (!Windows.TryGetValue(this["Difficulty"], out w)) w = Windows["Normal"];
             return new Dictionary<string, string> {
@@ -98,6 +99,7 @@ namespace MusicMachineMenu
                 { "PerfectWindowMs", F(w[0]) },
                 { "GoodWindowMs", F(w[1]) },
                 { "bStrictLanes", B(Bool("StrictLanes")) },
+                { "AutoPlay", practice || this["AutoPlay"].Length == 0 ? "none" : this["AutoPlay"] },
                 { "LookaheadSeconds", F(Num("NoteSpeed")) },
                 { "LeadInSeconds", F(Num("LeadInSeconds")) },
                 { "LatencyOffsetMs", F(Num("LatencyOffsetMs")) },
@@ -109,11 +111,11 @@ namespace MusicMachineMenu
         }
 
         // Setup\InstrumentLanes.ini (the instruments and their lanes) with the menu's values put in.
-        public string BuildGameIni()
+        public string BuildGameIni(bool practice)
         {
             const string section = "[/Script/MusicMachine.MusicMachineSettings]";
             var lines = File.Exists(Paths.Lanes) ? File.ReadAllLines(Paths.Lanes).ToList() : new List<string> { section };
-            var game = GameValues();
+            var game = GameValues(practice);
             var output = new List<string>();
             bool added = false;
             foreach (var line in lines)
@@ -133,13 +135,13 @@ namespace MusicMachineMenu
 
         // Puts the settings where the game reads them. The game deletes its copy when it closes, so it is marked read-only:
         // that way it is still there if someone opens MusicMachine.exe directly.
-        public void InstallGameIni()
+        public void InstallGameIni(bool practice)
         {
             string saved = Test.Folder ?? System.IO.Path.Combine(Paths.Root, "MusicMachine");
             string ini = System.IO.Path.Combine(saved, @"Saved\Config\Windows\Game.ini");
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(ini));
             if (File.Exists(ini)) File.SetAttributes(ini, FileAttributes.Normal);
-            File.WriteAllText(ini, BuildGameIni());
+            File.WriteAllText(ini, BuildGameIni(practice));
             File.SetAttributes(ini, FileAttributes.ReadOnly);
         }
 

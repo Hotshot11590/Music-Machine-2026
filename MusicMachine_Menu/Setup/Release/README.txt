@@ -1,4 +1,4 @@
-MUSIC MACHINE  v3.0
+MUSIC MACHINE  v3.2
 Made by IXD Cohort 10
 =====================================================
 
@@ -22,7 +22,7 @@ PLAY (with the boards)
 
 KEYS
 SPACE start / stop     R restart     M music on / off     - and = slower / faster notes
-F11 full screen        Esc game menu
+F11 full screen        Esc game menu          I setup info
 
 SOMETHING WRONG?
 - Slow or choppy: plug the laptop in, and turn Glow off in SETTINGS > DISPLAY.

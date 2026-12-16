@@ -220,6 +220,12 @@ void UMusicMachineSubsystem::HandleOscMessage(const FOSCMessage& Message, const 
 	FMMInstrumentState& State = States[Column];
 	const double Now = FPlatformTime::Seconds();
 	const bool bWasConnected = Now - State.LastSeen < 3.0;
+	if (!bWasConnected && !IsAuto(Column))
+	{
+		ClearHolds(Column);
+		SettleUnsure(Column, false);
+		Releases[Column] = EReleases::Unknown;
+	}
 	State.LastSeen = Now;
 	State.FromAddress = IPAddress;
 
@@ -234,6 +240,12 @@ void UMusicMachineSubsystem::HandleOscMessage(const FOSCMessage& Message, const 
 		const bool bBoard = UOSCManager::GetString(Message, 1, Kind) && Kind == TEXT("board");
 		if (bBoard)
 		{
+			if (!State.IsBoardOnline(Now) && State.IsSketchOnline(Now))
+			{
+				// The board takes over from its laptop sketch, whose releases don't count from here on.
+				ClearHolds(Column);
+				Releases[Column] = EReleases::Unknown;
+			}
 			if (!State.IsBoardOnline(Now) || State.BoardAddress != IPAddress)
 			{
 				UE_LOG(LogMusicMachine, Log, TEXT("%s board on Wi-Fi (%s) at %s"), *Instrument.ToString(), *Name, *IPAddress);
@@ -326,8 +338,22 @@ void UMusicMachineSubsystem::Hit(int32 Column, int32 Lane, int32 Midi, float Vel
 	const int32 ChartLane = ((Lane % NumLanes) + NumLanes) % NumLanes;
 	const uint32 Mask = DisplayMask(Cfg, ChartLane);
 
+	int32 TakenOver = INDEX_NONE;
+	if (Source != EHitSource::Auto)
+	{
+		if (IsAuto(Column))
+		{
+			// Somebody is playing it now: start fresh with them. The note that just played is theirs to hold.
+			if (Auto[Column].Lane == ChartLane) TakenOver = Holds[Column][ChartLane].Note;
+			LetGoAuto(Column);
+			ClearHolds(Column);
+			Releases[Column] = EReleases::Unknown;
+		}
+		State.LastSeen = Now;
+		Auto[Column].bPerson = true;
+		Auto[Column].Missed = 0;
+	}
 	State.LastHit = Now;
-	State.LastSeen = Now;
 	State.bHeld = true;
 	State.HeldLanes |= Mask;
 	if (State.LaneHitTime.Num() != Cfg.NumDisplayLanes()) State.LaneHitTime.Init(-1e9, Cfg.NumDisplayLanes());
@@ -340,26 +366,55 @@ void UMusicMachineSubsystem::Hit(int32 Column, int32 Lane, int32 Midi, float Vel
 	UE_LOG(LogMusicMachine, Log, TEXT("hit %s lane %d note %d vel %.2f from %s"), *Instrument.ToString(), Lane, Midi, Velocity, *From);
 	OnHit.Broadcast(Instrument, Lane, Midi, Velocity);
 
+	FLaneHold& Hold = Holds[Column][ChartLane];
+	const double HitTime = JudgeTime();
+	if (Hold.bDown && Releases[Column] == EReleases::Unknown)
+	{
+		SetReleases(Column, EReleases::Never);  // pressed twice and never let go: this sender doesn't send releases
+	}
 	int32 Matched = INDEX_NONE;
 	if (bPlaying)
 	{
-		Matched = Judge(Column, ChartLane, GetSongTime() - S->LatencyOffsetMs / 1000.0);
+		UpdateHolds(Column, HitTime);
+		Matched = Judge(Column, ChartLane, HitTime);
+		if (Matched == INDEX_NONE && Notes.IsValidIndex(TakenOver) && HitTime - Notes[TakenOver].Time <= S->GoodWindowMs / 1000.0) Matched = TakenOver;
 	}
 
 	// Sound: the laptop sketch makes it when one is running; otherwise the built-in synth does.
-	const bool bSound = S->bPlayHitSounds && Synth
-		&& (Source == EHitSource::Keyboard || (Source == EHitSource::Board && !State.IsSketchOnline(Now)));
+	// An instrument that plays by itself is already in the song, unless its part was left out for a player.
+	const bool bSound = Synth && (Source == EHitSource::Auto ? IsPartMuted(Column)
+		: S->bPlayHitSounds && (Source == EHitSource::Keyboard || (Source == EHitSource::Board && !State.IsSketchOnline(Now))));
+
+	// This lane is down now, and holds the note it just hit. Between notes, a quick let-go-and-press
+	// (a bow changing direction) goes on holding the note it already had.
+	Hold.bDown = true;
+	Hold.bSound = bSound;
+	Hold.SoundLane = Lane;
+	if (Notes.IsValidIndex(Matched) && Cfg.HasHolds())
+	{
+		FMMChartNote& N = Notes[Matched];
+		if (Hold.Note != Matched)
+		{
+			if (Hold.Note != INDEX_NONE) EndHold(Hold.Note, HitTime);
+			Hold.Note = Matched;
+			N.HeldFrom = HitTime;
+			for (FLaneHold& Other : Holds[Column])
+			{
+				if (&Other == &Hold || Other.Note != Matched) continue;
+				Other.Note = INDEX_NONE;  // this lane plays it now
+				Other.bStarting = false;
+			}
+		}
+		Hold.bStarting = false;
+		N.bUnsure = false;
+		N.PlayedLane = ChartLane;
+		N.bHolding = !N.bHoldDone;
+	}
 	if (bSound)
 	{
 		if (Notes.IsValidIndex(Matched))
 		{
-			// Played right: the song's own note (and its whole chord for piano / guitar), full and clear.
-			const FMMChartNote& N = Notes[Matched];
-			const float Hold = FMath::Clamp(N.Duration + 0.1f, 0.25f, 4.f);
-			TArray<int32, TInlineAllocator<8>> Pitches;
-			Pitches.Add(N.Midi);
-			for (int32 P : N.Chord) Pitches.AddUnique(P);
-			Synth->NoteOn(Column, Instrument, Lane, Pitches, FMath::Max(Velocity, 0.8f), Hold);
+			PlayChartNote(Column, Lane, Notes[Matched], FMath::Max(Velocity, 0.8f));  // played right: full and clear
 		}
 		else
 		{
@@ -368,6 +423,15 @@ void UMusicMachineSubsystem::Hit(int32 Column, int32 Lane, int32 Midi, float Vel
 			Synth->NoteOn(Column, Instrument, Lane, MakeArrayView(&Pitch, 1), bPlaying ? Velocity * 0.45f : Velocity, 1.f);
 		}
 	}
+}
+
+void UMusicMachineSubsystem::PlayChartNote(int32 Column, int32 Lane, const FMMChartNote& Note, float Velocity)
+{
+	if (!Synth) return;
+	TArray<int32, TInlineAllocator<8>> Pitches;
+	Pitches.Add(Note.Midi);
+	for (int32 P : Note.Chord) Pitches.AddUnique(P);
+	Synth->NoteOn(Column, UMusicMachineSettings::Get()->Instruments[Column].Id, Lane, Pitches, Velocity, FMath::Clamp(Note.Duration + 0.1f, 0.25f, 4.f));
 }
 
 void UMusicMachineSubsystem::Release(int32 Column, int32 Lane, EHitSource Source)
@@ -379,7 +443,17 @@ void UMusicMachineSubsystem::Release(int32 Column, int32 Lane, EHitSource Source
 	}
 	const FMMInstrumentConfig& Cfg = UMusicMachineSettings::Get()->Instruments[Column];
 	const int32 NumLanes = Cfg.NumLanes();
-	State.HeldLanes &= ~DisplayMask(Cfg, ((Lane % NumLanes) + NumLanes) % NumLanes);
+	const int32 ChartLane = ((Lane % NumLanes) + NumLanes) % NumLanes;
+	const double UpTime = JudgeTime();
+	if (bPlaying) UpdateHolds(Column, UpTime);
+	SetReleases(Column, EReleases::Sends);
+	FLaneHold& Hold = Holds[Column][ChartLane];
+	if (Hold.bDown)  // boards send each release twice, in case Wi-Fi loses one: the first one counts
+	{
+		Hold.bDown = false;
+		Hold.UpAt = UpTime;
+	}
+	State.HeldLanes &= ~DisplayMask(Cfg, ChartLane);
 	State.bHeld = State.HeldLanes != 0;
 	if (Synth)
 	{
@@ -445,10 +519,13 @@ int32 UMusicMachineSubsystem::Judge(int32 Column, int32 Lane, double HitTime)
 	{
 		const FMMChartNote& N = Notes[Index];
 		if (N.Time > HitTime + Good) break;
-		if (N.Result != EMMJudgement::None) continue;
+		// A note that was held into can still be pressed, a bit late. It's already scored, so that only uses up the press.
+		const bool bMine = N.Lane == Lane || (N.bHolding && N.PlayedLane == Lane);
+		if (N.Result != EMMJudgement::None && !(N.bHeldInto && bMine)) continue;
+		if (N.bHolding && !bMine) continue;  // another lane is holding on into it
 		const double Delta = FMath::Abs(N.Time - HitTime);
 		if (Delta > Good) continue;
-		if (N.Lane == Lane)
+		if (bMine)
 		{
 			if (Delta < BestDelta) { Best = Index; BestDelta = Delta; }
 		}
@@ -474,17 +551,25 @@ int32 UMusicMachineSubsystem::Judge(int32 Column, int32 Lane, double HitTime)
 		States[Column].ExtraHits++;  // playing between notes isn't punished
 		return INDEX_NONE;
 	}
-	Notes[Best].Result = J;
-	SetJudgement(Column, J, Notes[Best].Lane);
+	if (Notes[Best].bHeldInto)
+	{
+		Notes[Best].bHeldInto = false;
+		return Best;
+	}
+	SetJudgement(Notes[Best], J);
 	return Best;
 }
 
-void UMusicMachineSubsystem::SetJudgement(int32 Column, EMMJudgement J, int32 Lane)
+void UMusicMachineSubsystem::SetJudgement(FMMChartNote& Note, EMMJudgement J)
 {
-	FMMInstrumentState& State = States[Column];
+	Note.Result = J;
+	const FName Instrument = UMusicMachineSettings::Get()->Instruments[Note.Column].Id;
+	UE_LOG(LogMusicMachine, Log, TEXT("judged %s lane %d note at %.2f: %s%s"), *Instrument.ToString(), Note.Lane, Note.Time,
+		J == EMMJudgement::Perfect ? TEXT("PERFECT") : J == EMMJudgement::Good ? TEXT("GOOD") : TEXT("MISS"), Note.bHeldInto ? TEXT(" (held into)") : TEXT(""));
+	FMMInstrumentState& State = States[Note.Column];
 	State.LastJudgement = J;
 	State.LastJudgementTime = FPlatformTime::Seconds();
-	State.LastJudgedLane = Lane;
+	State.LastJudgedLane = Note.Lane;
 	if (J == EMMJudgement::Miss)
 	{
 		State.Misses++;
@@ -496,7 +581,250 @@ void UMusicMachineSubsystem::SetJudgement(int32 Column, EMMJudgement J, int32 La
 		State.Combo++;
 		State.BestCombo = FMath::Max(State.BestCombo, State.Combo);
 	}
-	OnJudged.Broadcast(UMusicMachineSettings::Get()->Instruments[Column].Id, J);
+	OnJudged.Broadcast(Instrument, J);
+}
+
+// ---------------------------------------------------------------- held notes
+
+namespace
+{
+	constexpr float TrailNote = 0.25f;     // notes this long have a trail
+	constexpr float LongNote = 0.5f;       // notes this long have to be held for full credit; shorter ones can be tapped
+	constexpr float JoinGap = 0.15f;       // a note this soon after the last one on its lane can be held into
+	constexpr float BounceTime = 0.15f;    // letting go and pressing again this quickly goes on with the same hold
+	constexpr float EarlyRelease = 0.2f;   // letting go this close to the end counts as holding it all
+	constexpr float StartCredit = 0.5f;    // hitting the start is half of a long note, holding it the other half
+
+	bool WasHit(const FMMChartNote& N) { return N.Result == EMMJudgement::Perfect || N.Result == EMMJudgement::Good; }
+}
+
+double UMusicMachineSubsystem::JudgeTime() const
+{
+	return GetSongTime() - UMusicMachineSettings::Get()->LatencyOffsetMs / 1000.0;
+}
+
+void UMusicMachineSubsystem::LinkNotes()
+{
+	const TArray<FMMInstrumentConfig>& Instruments = UMusicMachineSettings::Get()->Instruments;
+	for (int32 Column = 0; Column < NotesByColumn.Num(); ++Column)
+	{
+		const FMMInstrumentConfig& Cfg = Instruments[Column];
+		if (!Cfg.HasHolds()) continue;
+		const TArray<int32>& Col = NotesByColumn[Column];
+		for (int32 k = 0; k < Col.Num(); ++k)
+		{
+			FMMChartNote& N = Notes[Col[k]];
+			const float End = N.Time + N.Duration;
+			N.HoldEnd = k + 1 < Col.Num() ? FMath::Min(End, Notes[Col[k + 1]].Time) : End;
+			N.bTrail = N.Duration >= TrailNote;
+			N.bLong = N.HoldEnd - N.Time >= LongNote;
+			const uint32 Mask = DisplayMask(Cfg, N.Lane);
+			bool bTrail = false, bLane = false;
+			for (int32 j = k + 1; j < Col.Num() && !(bTrail && bLane); ++j)
+			{
+				const FMMChartNote& Next = Notes[Col[j]];
+				if (Next.Time > End + 1.f) break;
+				if (!bTrail && (DisplayMask(Cfg, Next.Lane) & Mask))
+				{
+					N.NextInLane = Next.Time;
+					bTrail = true;
+				}
+				if (!bLane && Next.Lane == N.Lane)
+				{
+					if (Next.Time <= End + JoinGap) N.Joined = Col[j];
+					bLane = true;
+				}
+			}
+		}
+	}
+}
+
+void UMusicMachineSubsystem::UpdateHolds(int32 Column, double T)
+{
+	// A note that was held into is scored once its Perfect time is over: until then, pressing it again is better.
+	const double ScoreAfter = FMath::Min(UMusicMachineSettings::Get()->PerfectWindowMs / 1000.f, JoinGap);
+	for (FLaneHold& H : Holds[Column])
+	{
+		while (H.Note != INDEX_NONE)
+		{
+			FMMChartNote& N = Notes[H.Note];
+			if (H.bStarting && T >= N.Time + ScoreAfter)
+			{
+				H.bStarting = false;
+				if (N.Result == EMMJudgement::None)
+				{
+					if (Releases[Column] == EReleases::Sends)
+					{
+						N.bHeldInto = true;
+						SetJudgement(N, EMMJudgement::Good);
+					}
+					else
+					{
+						N.bUnsure = true;
+					}
+				}
+			}
+			if (!H.bStarting && !WasHit(N) && !N.bUnsure)
+			{
+				N.bHolding = false;
+				H.Note = INDEX_NONE;
+				break;
+			}
+
+			// Still down (or let go only just now) when the next note on this lane starts: that one is held too.
+			const double HeldTo = H.bDown ? T : H.UpAt;
+			if (!H.bStarting && N.Joined != INDEX_NONE && HeldTo >= Notes[N.Joined].Time)
+			{
+				const int32 NextIndex = N.Joined;
+				FMMChartNote& Next = Notes[NextIndex];
+				EndHold(H.Note, Next.Time);
+				H.Note = INDEX_NONE;
+				if (Next.Result == EMMJudgement::None && Releases[Column] != EReleases::Never)
+				{
+					H.Note = NextIndex;
+					H.bStarting = true;
+					Next.bHolding = true;
+					Next.HeldFrom = Next.Time;
+					Next.PlayedLane = int32(&H - Holds[Column].GetData());
+					if (H.bDown && H.bSound && Releases[Column] == EReleases::Sends)
+					{
+						PlayChartNote(Column, H.SoundLane, Next, 0.8f);
+					}
+				}
+				continue;
+			}
+
+			if (!H.bStarting && !H.bDown && T - H.UpAt > BounceTime)
+			{
+				EndHold(H.Note, H.UpAt);
+				H.Note = INDEX_NONE;
+			}
+			else if (T >= N.HoldEnd && !H.bStarting)
+			{
+				EndHold(H.Note, N.HoldEnd);
+				if (N.Joined == INDEX_NONE) H.Note = INDEX_NONE;
+			}
+			break;
+		}
+	}
+}
+
+void UMusicMachineSubsystem::EndHold(int32 Index, double At)
+{
+	FMMChartNote& N = Notes[Index];
+	N.bHolding = false;
+	if (N.bHoldDone) return;
+	N.bHoldDone = true;
+	if (!N.bLong) return;
+
+	const UMusicMachineSettings* S = UMusicMachineSettings::Get();
+	const FName Instrument = S->Instruments[N.Column].Id;
+	const float* Limit = S->HoldLimitSeconds.Find(Instrument);
+	if (At >= N.HoldEnd - EarlyRelease || (Limit && At - N.HeldFrom >= *Limit))
+	{
+		return;  // held all of it
+	}
+	const float Length = FMath::Max(N.HoldEnd - N.Time, 0.01f);
+	const float Held = FMath::Clamp((float)At - FMath::Max(N.Time, N.HeldFrom), 0.f, Length);
+	const float Lost = (1.f - StartCredit) * (1.f - Held / Length);
+	N.bLetGo = true;
+	States[N.Column].HoldLost += Lost;
+	UE_LOG(LogMusicMachine, Log, TEXT("let go %s note at %.2f: held %.2f of %.2f s, credit %.2f"), *Instrument.ToString(), N.Time, Held, Length, 1.f - Lost);
+}
+
+void UMusicMachineSubsystem::SetReleases(int32 Column, EReleases Known)
+{
+	if (Releases[Column] == Known) return;
+	Releases[Column] = Known;
+	SettleUnsure(Column, Known == EReleases::Sends);
+}
+
+void UMusicMachineSubsystem::SettleUnsure(int32 Column, bool bCount)
+{
+	FMMInstrumentState& State = States[Column];
+	for (int32 Index : NotesByColumn[Column])
+	{
+		FMMChartNote& N = Notes[Index];
+		if (!N.bUnsure) continue;
+		N.bUnsure = false;
+		if (bCount)
+		{
+			if (N.Result == EMMJudgement::Miss) State.Misses--;
+			N.Result = EMMJudgement::Good;
+			N.bHeldInto = true;
+			State.Goods++;
+			State.Combo++;
+			State.BestCombo = FMath::Max(State.BestCombo, State.Combo);
+			UE_LOG(LogMusicMachine, Log, TEXT("judged %s lane %d note at %.2f: GOOD (held into, settled now)"), *UMusicMachineSettings::Get()->Instruments[Column].Id.ToString(), N.Lane, N.Time);
+		}
+		else if (N.Result == EMMJudgement::Miss)
+		{
+			State.Combo = 0;
+		}
+	}
+}
+
+void UMusicMachineSubsystem::ClearHolds(int32 Column)
+{
+	for (FLaneHold& H : Holds[Column])
+	{
+		if (Notes.IsValidIndex(H.Note)) Notes[H.Note].bHolding = false;
+		H = FLaneHold();
+	}
+	if (States[Column].HeldLanes != 0 && Synth) Synth->NoteOff(Column, -1);
+	States[Column].HeldLanes = 0;
+	States[Column].bHeld = false;
+}
+
+// ---------------------------------------------------------------- instruments that play by themselves
+
+bool UMusicMachineSubsystem::IsAuto(int32 Column) const
+{
+	if (!Auto.IsValidIndex(Column) || !Auto[Column].bOn || Auto[Column].bPerson || Column == PracticeColumn) return false;
+	// Keyboard practice from the start menu: they picked this instrument to play it themselves.
+	return !(HasPerson(Column) && States[Column].PlayerName == TEXT("Keyboard"));
+}
+
+void UMusicMachineSubsystem::LetGoAuto(int32 Column)
+{
+	const int32 Lane = Auto[Column].Lane;
+	if (Lane == INDEX_NONE) return;
+	Auto[Column].Lane = INDEX_NONE;
+	Release(Column, Lane, EHitSource::Auto);
+}
+
+void UMusicMachineSubsystem::TickAuto(int32 Column, double T)
+{
+	FAutoPlayer& A = Auto[Column];
+	if (!A.bOn) return;
+	const bool bPlays = IsAuto(Column);
+	if (!bPlays || T >= A.ReleaseAt) LetGoAuto(Column);
+
+	const UMusicMachineSettings* S = UMusicMachineSettings::Get();
+	const double Perfect = S->PerfectWindowMs / 1000.0, Good = S->GoodWindowMs / 1000.0;
+	const TArray<int32>& Col = NotesByColumn[Column];
+	for (; A.Next < Col.Num(); ++A.Next, A.PressAt = -1.0)
+	{
+		const FMMChartNote& N = Notes[Col[A.Next]];
+		if (A.PressAt < 0.0)
+		{
+			// Nobody is exactly on time: usually a little early or late, now and then enough to only be Good.
+			const bool bLoose = FMath::FRand() < 0.07f;
+			const double Off = bLoose ? FMath::Min(Perfect * 1.25, (Perfect + Good) * 0.5) : Perfect * 0.5 * FMath::FRand();
+			A.PressAt = FMath::Max(0.0, N.Time + (FMath::RandBool() ? Off : -Off));
+		}
+		if (T < A.PressAt) return;
+		if (!bPlays || N.Result != EMMJudgement::None || T > N.Time + Good) continue;
+		if (FMath::FRand() < 0.03f) continue;  // and nobody gets every note
+
+		LetGoAuto(Column);
+		Hit(Column, N.Lane, N.Midi, 1.f, TEXT("auto"), EHitSource::Auto);
+		// Holds it like a player: to its end, or lets go just in time for the next one.
+		double Up = N.Time + N.Duration;
+		if (A.Next + 1 < Col.Num()) Up = FMath::Min(Up, Notes[Col[A.Next + 1]].Time - 0.13);
+		A.Lane = N.Lane;
+		A.ReleaseAt = FMath::Max(Up, T + 0.08);
+	}
 }
 
 void UMusicMachineSubsystem::AdjustLookahead(float Factor)
@@ -521,8 +849,8 @@ void UMusicMachineSubsystem::SetPracticeColumn(int32 Column)
 	{
 		// Let go of everything, and free the column unless a real board is on it too.
 		FMMInstrumentState& Old = States[PracticeColumn];
-		Old.HeldLanes = 0;
-		Old.bHeld = false;
+		ClearHolds(PracticeColumn);
+		Releases[PracticeColumn] = EReleases::Unknown;
 		if (!Old.IsBoardOnline(Now) && !Old.IsSketchOnline(Now))
 		{
 			Old.LastSeen = -1e9;
@@ -537,6 +865,7 @@ void UMusicMachineSubsystem::SetPracticeColumn(int32 Column)
 		State.PlayerName = TEXT("Keyboard");
 		State.LastSeen = Now;
 		State.ConnectedTime = Now;
+		Releases[PracticeColumn] = EReleases::Sends;
 	}
 }
 
@@ -545,6 +874,24 @@ void UMusicMachineSubsystem::Tick(float DeltaTime)
 	if (States.IsValidIndex(PracticeColumn))
 	{
 		States[PracticeColumn].LastSeen = FPlatformTime::Seconds();  // the keyboard never drops out
+	}
+	for (int32 Column = 0; Column < States.Num(); ++Column)
+	{
+		const bool bOnline = HasPerson(Column);
+		if (bOnline == WasOnline[Column]) continue;
+		WasOnline[Column] = bOnline;
+		if (bOnline) continue;
+		if (IsAuto(Column)) continue;  // they weren't playing: it goes on by itself
+		Auto[Column].bPerson = false;
+		// Dropped out: nothing is held any more. A note it was holding counts up to its last message.
+		const double LastSeen = JudgeTime() - (FPlatformTime::Seconds() - States[Column].LastSeen);
+		for (const FLaneHold& H : Holds[Column])
+		{
+			if (bPlaying && H.Note != INDEX_NONE) EndHold(H.Note, LastSeen);
+		}
+		ClearHolds(Column);
+		SettleUnsure(Column, false);
+		Releases[Column] = EReleases::Unknown;
 	}
 	if (bMusicOpenPending && Music)
 	{
@@ -582,21 +929,34 @@ void UMusicMachineSubsystem::Tick(float DeltaTime)
 		bMusicPlaying = true;  // even if it fails, don't retry every frame
 	}
 
-	const double T = GetSongTime() - Settings->LatencyOffsetMs / 1000.0;
+	const double T = JudgeTime();
 	const double Good = Settings->GoodWindowMs / 1000.0;
 
-	// Notes that slid past the window without a hit are misses.
+	// Notes that slid past the window without a hit are misses, but only for someone who is playing:
+	// nobody is on an empty lane, so its notes just go by.
 	for (int32 Column = 0; Column < NotesByColumn.Num(); ++Column)
 	{
+		TickAuto(Column, T);
+		const bool bPlayer = IsOnline(Column);
+		UpdateHolds(Column, T);
 		const TArray<int32>& Col = NotesByColumn[Column];
 		int32& Next = NextMissCheck[Column];
 		while (Next < Col.Num() && Notes[Col[Next]].Time + Good < T)
 		{
 			FMMChartNote& N = Notes[Col[Next]];
-			if (N.Result == EMMJudgement::None)
+			if (bPlayer && N.Result == EMMJudgement::None)
 			{
-				N.Result = EMMJudgement::Miss;
-				SetJudgement(Column, EMMJudgement::Miss, N.Lane);
+				if (N.bUnsure)
+				{
+					N.Result = EMMJudgement::Miss;  // held into, as far as we know: don't call it a miss on screen yet
+					States[Column].Misses++;
+				}
+				else
+				{
+					SetJudgement(N, EMMJudgement::Miss);
+				}
+				// Whoever took over has stopped playing: it goes on by itself.
+				if (Auto[Column].bOn && Auto[Column].bPerson && ++Auto[Column].Missed >= 3) Auto[Column].bPerson = false;
 			}
 			++Next;
 		}
@@ -636,6 +996,7 @@ void UMusicMachineSubsystem::StartSong()
 		int32& Next = NextMissCheck[Column];
 		Next = 0;
 		while (Next < NotesByColumn[Column].Num() && Notes[NotesByColumn[Column][Next]].Time < S->StartAtSeconds) ++Next;
+		Auto[Column].Next = Next;
 	}
 	UE_LOG(LogMusicMachine, Log, TEXT("Song started"));
 }
@@ -645,6 +1006,18 @@ void UMusicMachineSubsystem::StopSong()
 	StoppedSongTime = GetSongTime();
 	bPlaying = false;
 	MusicStop();
+	for (int32 Column = 0; Column < Holds.Num(); ++Column)
+	{
+		ClearHolds(Column);
+		SettleUnsure(Column, false);
+		Auto[Column].Lane = INDEX_NONE;
+		const FMMInstrumentState& St = States[Column];
+		if (St.Perfects + St.Goods + St.Misses > 0)
+		{
+			UE_LOG(LogMusicMachine, Log, TEXT("result %s: %d perfect, %d good, %d missed, best streak %d, %.2f lost by letting go early"),
+				*UMusicMachineSettings::Get()->Instruments[Column].Id.ToString(), St.Perfects, St.Goods, St.Misses, St.BestCombo, St.HoldLost);
+		}
+	}
 }
 
 // ---------------------------------------------------------------- music
@@ -662,7 +1035,7 @@ FString UMusicMachineSubsystem::CoveredParts(double Now, TArray<bool>* OutMuted)
 	for (int32 c = 0; c < States.Num() && c < S->Instruments.Num(); ++c)
 	{
 		const bool bCovered = States[c].IsSketchOnline(Now) || (States[c].IsBoardOnline(Now) && S->bPlayHitSounds);
-		if (!bCovered || !ColumnTrack.IsValidIndex(c) || ColumnTrack[c] == INDEX_NONE) continue;
+		if (!bCovered || IsAuto(c) || !ColumnTrack.IsValidIndex(c) || ColumnTrack[c] == INDEX_NONE) continue;
 		if (OutMuted) (*OutMuted)[c] = true;
 		Key += FString::Printf(TEXT("%d,"), c);
 	}
@@ -782,8 +1155,21 @@ void UMusicMachineSubsystem::ResetScores()
 		S.Combo = S.BestCombo = S.Perfects = S.Goods = S.Misses = S.ExtraHits = 0;
 		S.LastJudgement = EMMJudgement::None;
 		S.LastJudgementTime = -1e9;
+		S.HoldLost = 0.f;
 	}
-	for (FMMChartNote& N : Notes) N.Result = EMMJudgement::None;
+	for (FMMChartNote& N : Notes)
+	{
+		N.Result = EMMJudgement::None;
+		N.bHolding = N.bLetGo = N.bHoldDone = N.bHeldInto = N.bUnsure = false;
+		N.PlayedLane = INDEX_NONE;
+	}
+	for (int32 Column = 0; Column < Holds.Num(); ++Column) ClearHolds(Column);
+	for (FAutoPlayer& A : Auto)
+	{
+		A.Next = A.Missed = 0;
+		A.PressAt = -1.0;
+		A.Lane = INDEX_NONE;
+	}
 	StoppedSongTime = 0.0;
 }
 
@@ -802,6 +1188,16 @@ void UMusicMachineSubsystem::LoadSong()
 
 	// Keep connection info across reloads.
 	States.SetNum(NumColumns);
+	Holds.Reset();
+	Holds.SetNum(NumColumns);
+	for (int32 Column = 0; Column < NumColumns; ++Column) Holds[Column].SetNum(S->Instruments[Column].NumLanes());
+	Releases.Init(EReleases::Unknown, NumColumns);
+	WasOnline.Init(false, NumColumns);
+	TArray<FString> AutoIds;
+	S->AutoPlay.ParseIntoArray(AutoIds, TEXT(","));
+	for (FString& Id : AutoIds) Id.TrimStartAndEndInline();
+	Auto.Init(FAutoPlayer(), NumColumns);
+	for (int32 Column = 0; Column < NumColumns; ++Column) Auto[Column].bOn = AutoIds.Contains(S->Instruments[Column].Id.ToString());
 	Notes.Reset();
 	Tracks.Reset();
 	BeatTimes.Reset();
@@ -862,6 +1258,7 @@ void UMusicMachineSubsystem::LoadSong()
 		UE_LOG(LogMusicMachine, Log, TEXT("%s: %d notes, per lane:%s, %d together"),
 			*S->Instruments[Column].Label, NotesByColumn[Column].Num(), *Lanes, Together);
 	}
+	LinkNotes();
 	ResetScores();
 	UE_LOG(LogMusicMachine, Log, TEXT("%s: %d notes, %.1f s"), *SongStatus, Notes.Num(), SongLength);
 }

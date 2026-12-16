@@ -4,8 +4,8 @@ using System;
 using System.Collections.Generic;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
 using System.Windows.Input;
-using System.Windows.Threading;
 
 namespace MusicMachineMenu
 {
@@ -40,21 +40,23 @@ namespace MusicMachineMenu
 
     class KeyboardPlayer : IDisposable
     {
-        readonly UdpClient udp = new UdpClient(); readonly int port; readonly string kind; readonly DispatcherTimer hello;
+        readonly UdpClient udp = new UdpClient(); readonly int port; readonly string kind; readonly Timer hello;
         readonly Dictionary<Key, int> down = new Dictionary<Key, int>();     // key held -> the lane it is playing
-        int frets;
+        int frets; bool closed;
         public Instrument Now { get; private set; }
 
         // "board" makes the game play the hit sounds itself, as it does for the real boards
         public KeyboardPlayer(int port, Instrument first, bool hitSounds)
         {
             this.port = port; kind = hitSounds ? "board" : "keyboard"; Now = first;
-            hello = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-            hello.Tick += (s, e) => Hello(); hello.Start(); Hello();
+            Join();
+            // on its own thread: while the window is busy drawing, the game would think the player left (after 3 seconds)
+            hello = new Timer(_ => Hello(), null, 1000, 1000);
         }
-        public void Change(Instrument next) { Silence(); Now = next; Hello(); }
-        public void Dispose() { hello.Stop(); Silence(); udp.Close(); }
+        public void Change(Instrument next) { Silence(); Now = next; Join(); }
+        public void Dispose() { hello.Dispose(); Silence(); lock (udp) { closed = true; udp.Close(); } }
         void Hello() { Send("hello", "Keyboard", kind); }
+        void Join() { Hello(); Send("release", 0); }      // the release tells the game that this player lets go of notes
         public void Silence() { foreach (int lane in down.Values) Send("release", lane); down.Clear(); frets = 0; }
 
         // true if the key belongs to the instrument being practiced
@@ -87,7 +89,7 @@ namespace MusicMachineMenu
                 var n = v is int ? BitConverter.GetBytes((int)v) : BitConverter.GetBytes((float)v);
                 Array.Reverse(n); b.AddRange(n);
             }
-            try { udp.Send(b.ToArray(), b.Count, "127.0.0.1", port); } catch (SocketException) { }   // the game isn't listening yet
+            try { lock (udp) if (!closed) udp.Send(b.ToArray(), b.Count, "127.0.0.1", port); } catch (SocketException) { }   // the game isn't listening yet
         }
         static void Text(List<byte> b, string s) { b.AddRange(Encoding.ASCII.GetBytes(s)); for (int i = 4 - s.Length % 4; i > 0; i--) b.Add(0); }
     }

@@ -20,6 +20,7 @@ void AMusicMachinePlayerController::SetupInputComponent()
 	InputComponent->BindKey(EKeys::SpaceBar, IE_Pressed, this, &AMusicMachinePlayerController::ToggleSong);
 	InputComponent->BindKey(EKeys::R, IE_Pressed, this, &AMusicMachinePlayerController::RestartSong);
 	InputComponent->BindKey(EKeys::T, IE_Pressed, this, &AMusicMachinePlayerController::ToggleTracks);
+	InputComponent->BindKey(EKeys::I, IE_Pressed, this, &AMusicMachinePlayerController::ToggleInfo);
 	InputComponent->BindKey(EKeys::M, IE_Pressed, this, &AMusicMachinePlayerController::ToggleMusic);
 	// Note speed: - slower, = faster (also the keypad - and +).
 	InputComponent->BindKey(EKeys::Hyphen, IE_Pressed, this, &AMusicMachinePlayerController::SlowerNotes);
@@ -137,6 +138,11 @@ void AMusicMachinePlayerController::FasterNotes()
 void AMusicMachinePlayerController::ToggleTracks()
 {
 	if (AMusicMachineHUD* HUD = GetHUD<AMusicMachineHUD>()) HUD->bShowTracks = !HUD->bShowTracks;
+}
+
+void AMusicMachinePlayerController::ToggleInfo()
+{
+	if (AMusicMachineHUD* HUD = GetHUD<AMusicMachineHUD>()) HUD->bShowInfo = !HUD->bShowInfo;
 }
 
 void AMusicMachinePlayerController::FakeHit(int32 Column, bool bPressed)

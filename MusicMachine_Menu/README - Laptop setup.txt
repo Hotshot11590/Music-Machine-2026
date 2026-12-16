@@ -1,4 +1,4 @@
-MUSIC MACHINE - running it on a laptop  (menu v3.0)
+MUSIC MACHINE - running it on a laptop  (v3.2)
 ===================================================
 Made by IXD Cohort 10
 
@@ -27,7 +27,7 @@ Needs: a 64-bit Windows 10/11 laptop. Unreal does NOT need to be installed.
 4. Press SPACE to start.
 
 Keys: SPACE start/stop, R restart, M music on/off, 1-9 test an instrument (plays its sound),
-- slower notes, = faster notes, F11 (or Alt+Enter) full screen, Esc game menu.
+- slower notes, = faster notes, F11 (or Alt+Enter) full screen, Esc game menu, I setup info and all keys.
 
 If the hotspot won't turn on, the menu says why. Usually the laptop needs some connection to share first
 (school Wi-Fi or Ethernet). Or turn it on by hand: Settings > Network & internet > Mobile hotspot > Edit:

@@ -18,6 +18,7 @@ private:
 	void ToggleSong();
 	void RestartSong();
 	void ToggleTracks();
+	void ToggleInfo();
 	void SlowerNotes();
 	void FasterNotes();
 	void ToggleMusic();

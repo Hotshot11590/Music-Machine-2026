@@ -1,4 +1,4 @@
-# Music Machine start menu (v3.0)
+# Music Machine start menu (v3.2)
 
 **Just want to play or practice?** Download the zip from [Releases](https://github.com/Hotshot11590/Music-Machine-2026/releases),
 extract it, and open `Music Machine`. It has the whole game in it.
@@ -12,6 +12,13 @@ one with `MusicMachine.exe` in it), copy everything here into it, keeping the fo
   not signed, so antivirus may ask about it. The game also works without it.
 - `Setup/Menu`, `Setup/Smooth`: the source code of both. `Setup/Release` makes the zip. Each has a script to build it
   (needs Visual Studio 2022).
+
+New in v3.2
+
+- PRACTICE keeps its connection when a song starts, and tells the game when a note is let go.
+- HOW TO PLAY lists the **I** key: setup info and all the keys.
+- Goes with the newest game code in `MusicMachine_Unreal`: held notes count (also through joined notes), letting go early
+  costs part of the credit, and the game screens are new. The zip on the Releases page is still v3.0, without these.
 
 New in v3.0
 
