@@ -100,6 +100,10 @@ struct FMMInstrumentConfig
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Music Machine", meta = (ClampMin = "0", ClampMax = "8"))
 	int32 ButtonBits = 0;
 
+	/** Only the right lane (or button combination) counts on this instrument, even when Strict Lanes is off. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Music Machine")
+	bool bRightLaneOnly = false;
+
 	/** Lanes drawn on the highway. */
 	int32 NumDisplayLanes() const { return ButtonBits > 0 ? ButtonBits : FMath::Max(1, Lanes.Num()); }
 

@@ -62,11 +62,11 @@ public:
 
 	/** A hit this close to the note (either side) is Perfect. */
 	UPROPERTY(Config, EditAnywhere, Category = "Judging", meta = (ClampMin = "0"))
-	float PerfectWindowMs = 90.f;
+	float PerfectWindowMs = 115.f;
 
 	/** A hit this close is Good. Further away doesn't count for that note. */
 	UPROPERTY(Config, EditAnywhere, Category = "Judging", meta = (ClampMin = "0"))
-	float GoodWindowMs = 220.f;
+	float GoodWindowMs = 260.f;
 
 	/**
 	 * Off: a hit on the wrong lane of the right instrument still counts (as Good) when no note is due on

@@ -541,7 +541,7 @@ int32 UMusicMachineSubsystem::Judge(int32 Column, int32 Lane, double HitTime)
 	{
 		J = BestDelta <= Perfect ? EMMJudgement::Perfect : EMMJudgement::Good;
 	}
-	else if (BestOther != INDEX_NONE && !S->bStrictLanes)
+	else if (BestOther != INDEX_NONE && !S->bStrictLanes && !S->Instruments[Column].bRightLaneOnly)
 	{
 		Best = BestOther;  // right time, wrong pad / button: still counts, but only as Good
 		J = EMMJudgement::Good;
@@ -956,7 +956,7 @@ void UMusicMachineSubsystem::Tick(float DeltaTime)
 					SetJudgement(N, EMMJudgement::Miss);
 				}
 				// Whoever took over has stopped playing: it goes on by itself.
-				if (Auto[Column].bOn && Auto[Column].bPerson && ++Auto[Column].Missed >= 3) Auto[Column].bPerson = false;
+				if (Auto[Column].bOn && Auto[Column].bPerson && !N.bUnsure && ++Auto[Column].Missed >= 3) Auto[Column].bPerson = false;
 			}
 			++Next;
 		}

@@ -86,7 +86,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #elif PLATFORM_WINDOWS
 
-/** Windows' built-in synth has a single port, so every track shares its 16 channels (the same as MCI). */
+/**
+ * Windows' built-in synth has a single port, so every track shares its 16 channels. It only sounds a few dozen notes at
+ * once and drops the last channels first, so Setup/Song/clean_song.py puts the players' instruments on the first ones.
+ */
 struct FMMMidiPlayer::FSynth
 {
 	HMIDIOUT Out = nullptr;

@@ -640,6 +640,7 @@ void AMusicMachineHUD::DrawStrikers(UMusicMachineSubsystem& MM, const FHighway& 
 	// Every name plate sits at the same height, under the names of the inputs.
 	const float NameY = Hw.StrikeY + MaxStrikerH * 0.5f + 1.f;
 	const float PlateY = NameY + 31.f;
+	constexpr float MissFlash = 0.5f;  // seconds
 
 	for (int32 c = 0; c < Hw.Columns(); ++c)
 	{
@@ -653,7 +654,7 @@ void AMusicMachineHUD::DrawStrikers(UMusicMachineSubsystem& MM, const FHighway& 
 
 		const float JAge = Now - St.LastJudgementTime;
 		const bool bHitFx = JAge < 0.4 && (St.LastJudgement == EMMJudgement::Perfect || St.LastJudgement == EMMJudgement::Good);
-		const bool bMissFx = JAge < 0.3 && St.LastJudgement == EMMJudgement::Miss;
+		const bool bMissFx = JAge < MissFlash && St.LastJudgement == EMMJudgement::Miss;
 		// Lanes the last judged note was in (bass: its buttons; open strum: all of them)
 		uint32 JudgedMask = 1u << FMath::Clamp(St.LastJudgedLane, 0, NumSub - 1);
 		if (Cfg.ButtonBits > 0)
@@ -700,7 +701,10 @@ void AMusicMachineHUD::DrawStrikers(UMusicMachineSubsystem& MM, const FHighway& 
 			const bool bThisLane = (JudgedMask & (1u << Sub)) != 0;
 			if (bMissFx && bThisLane)
 			{
-				Tile(RingTex, Pos, Size * 1.05f, FLinearColor(1.f, 0.15f, 0.2f, 1.f - JAge / 0.3f));
+				// A miss has to be easy to see: the music plays on as if nothing happened.
+				const float A = 1.f - JAge / MissFlash;
+				Tile(GlowTex, Pos, Size * 2.4f, FLinearColor(1.f, 0.08f, 0.12f, 0.9f * A), true);
+				Tile(RingTex, Pos, Size * 1.15f, FLinearColor(1.f, 0.15f, 0.2f, A));
 			}
 
 			// Hit explosion: flash, flame and sparks
@@ -745,11 +749,13 @@ void AMusicMachineHUD::DrawStrikers(UMusicMachineSubsystem& MM, const FHighway& 
 		// Judgement word rising above the column
 		const float Cx = Hw.ColX(0, c);
 		const float Unit = Hw.Width(0) * 0.05f;
-		if (JAge < 0.7 && St.LastJudgement != EMMJudgement::None)
+		const bool bMissWord = St.LastJudgement == EMMJudgement::Miss;
+		const float WordTime = bMissWord ? 0.9f : 0.7f;
+		if (JAge < WordTime && St.LastJudgement != EMMJudgement::None)
 		{
-			const float A = 1.f - JAge / 0.7f;
+			const float A = bMissWord ? FMath::Min(1.f, 1.6f * (1.f - JAge / WordTime)) : 1.f - JAge / WordTime;
 			const float Pop = 1.f + 0.35f * FMath::Max(0.f, 1.f - JAge * 8.f);
-			Text(JudgementText(St.LastJudgement), Cx, Hw.StrikeY - Unit * 1.3f - JAge * 50.f, 16.f * Pop,
+			Text(JudgementText(St.LastJudgement), Cx, Hw.StrikeY - Unit * 1.3f - JAge * 50.f, (bMissWord ? 20.f : 16.f) * Pop,
 				WithAlpha(JudgementColor(St.LastJudgement), A), EAlign::Center, true, 1.f, 0.f);
 		}
 

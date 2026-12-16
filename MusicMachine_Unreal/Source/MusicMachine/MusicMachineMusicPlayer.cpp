@@ -43,7 +43,8 @@ namespace
 FMMMusicPlayer::FMMMusicPlayer()
 {
 #if PLATFORM_WINDOWS
-	const bool bUseMidiPlayer = FParse::Param(FCommandLine::Get(), TEXT("mmmidiplayer"));  // try the Mac's way on Windows
+	// Windows' media player (MCI) leaves out notes of busy songs. -mmmci goes back to it.
+	const bool bUseMidiPlayer = !FParse::Param(FCommandLine::Get(), TEXT("mmmci"));
 #else
 	const bool bUseMidiPlayer = true;
 #endif

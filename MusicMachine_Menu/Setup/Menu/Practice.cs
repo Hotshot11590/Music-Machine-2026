@@ -25,7 +25,7 @@ namespace MusicMachineMenu
             new Instrument { Id = "viola", Name = "VIOLA", About = "Low, mid and high", Lanes = new[] { "Low", "Mid", "High" }, Notes = new[] { -1, -1, -1 } },
             new Instrument { Id = "violin", Name = "VIOLIN", About = "4 strings", Lanes = new[] { "G", "D", "A", "E" }, Notes = new[] { 55, 62, 69, 76 } },
             new Instrument { Id = "shaker", Name = "SHAKER", About = "Shake or hold", Lanes = new[] { "Shake", "Hold" }, Notes = new[] { -1, -1 } },
-            new Instrument { Id = "player9", Name = "GUITAR", About = "Strum along", Lanes = new[] { "Strum" }, Notes = new[] { -1 } },
+            new Instrument { Id = "player9", Name = "GUITAR", About = "Low, mid and high", Lanes = new[] { "Low", "Mid", "High" }, Notes = new[] { -1, -1, -1 } },
         };
 
         // what to press, as key / meaning pairs

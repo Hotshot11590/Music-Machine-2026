@@ -40,6 +40,7 @@ UMusicMachineSettings::UMusicMachineSettings()
 	FMMInstrumentConfig Bass = MakeInstrument(TEXT("bass"), TEXT("Bass"), TEXT("Electric Bass"), FLinearColor(1.00f, 0.62f, 0.25f));
 	Bass.LaneMatch = EMMLaneMatch::NearestNoteName;
 	Bass.ButtonBits = 3;
+	Bass.bRightLaneOnly = true;  // the right frets have to be held. Harder still: Bass.MinGapMs = 180 adds the fast runs
 	Bass.Lanes = { Lane(TEXT("E"), { 28 }), Lane(TEXT("G"), { 31 }), Lane(TEXT("A"), { 33 }), Lane(TEXT("C"), { 36 }),
 		Lane(TEXT("B"), { 35 }), Lane(TEXT("F#"), { 30 }), Lane(TEXT("D"), { 38 }), Lane(TEXT("E"), { 40 }) };
 
@@ -73,8 +74,10 @@ UMusicMachineSettings::UMusicMachineSettings()
 	Shaker.LaneMatch = EMMLaneMatch::Exact;
 	Shaker.Lanes = { Lane(TEXT("Shake"), { 54 }), Lane(TEXT("Hold"), { 82 }) };
 
-	// Guitar: the classical part plays through the song; the electric one only comes in after 4:00.
+	// Guitar: 3 lanes along the touch strip, for the low, middle and high notes of the part.
+	// The classical part plays through the song; the electric one only comes in after 4:00.
 	FMMInstrumentConfig Guitar = MakeInstrument(TEXT("player9"), TEXT("Guitar"), TEXT("Classical Guitar"), FLinearColor(0.60f, 0.95f, 0.95f));
+	Guitar.Lanes = { Lane(TEXT("Low"), { 0 }), Lane(TEXT("Mid"), { 63 }), Lane(TEXT("High"), { 69 }) };
 	Guitar.bChordTopNote = true;
 
 	Instruments = { Drums, Bass, Glock, Theremin, Piano, Viola, Violin, Shaker, Guitar };

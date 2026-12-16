@@ -1,4 +1,4 @@
-# Music Machine start menu (v3.2)
+# Music Machine start menu (v3.6)
 
 **Just want to play or practice?** Download the zip from [Releases](https://github.com/Hotshot11590/Music-Machine-2026/releases),
 extract it, and open `Music Machine`. It has the whole game in it.
@@ -13,12 +13,19 @@ one with `MusicMachine.exe` in it), copy everything here into it, keeping the fo
 - `Setup/Menu`, `Setup/Smooth`: the source code of both. `Setup/Release` makes the zip. Each has a script to build it
   (needs Visual Studio 2022).
 
+New in v3.6
+
+- The music: `Setup/Song/clean_song.py` gives every part its own channel, sound and volume, and the game plays the song with
+  its own MIDI player, because Windows' player left notes out.
+- The guitar has 3 lanes (Low, Mid, High). The board needs `MusicMachineBoard_guitar_v3`, not tried on the real board yet.
+- More forgiving timing, clearer misses, and the bass needs the right frets.
+
 New in v3.2
 
 - PRACTICE keeps its connection when a song starts, and tells the game when a note is let go.
 - HOW TO PLAY lists the **I** key: setup info and all the keys.
 - Goes with the newest game code in `MusicMachine_Unreal`: held notes count (also through joined notes), letting go early
-  costs part of the credit, and the game screens are new. The zip on the Releases page is still v3.0, without these.
+  costs part of the credit, and the game screens are new.
 
 New in v3.0
 

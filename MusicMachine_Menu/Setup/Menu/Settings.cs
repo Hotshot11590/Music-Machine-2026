@@ -51,7 +51,7 @@ namespace MusicMachineMenu
         };
         // Difficulty = the game's PerfectWindowMs / GoodWindowMs (how far from the note a hit still counts)
         public static readonly Dictionary<string, int[]> Windows = new Dictionary<string, int[]> {
-            { "Easy", new[] { 130, 300 } }, { "Normal", new[] { 90, 220 } }, { "Hard", new[] { 60, 150 } }, { "Expert", new[] { 40, 100 } },
+            { "Easy", new[] { 130, 300 } }, { "Normal", new[] { 115, 260 } }, { "Hard", new[] { 60, 150 } }, { "Expert", new[] { 40, 100 } },
         };
 
         readonly Dictionary<string, string> v = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

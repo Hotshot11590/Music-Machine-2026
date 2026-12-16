@@ -29,13 +29,13 @@ using System.Windows.Threading;
 [assembly: System.Reflection.AssemblyProduct("Music Machine")]
 [assembly: System.Reflection.AssemblyCompany("IXD Cohort 10")]
 [assembly: System.Reflection.AssemblyCopyright("Made by IXD Cohort 10")]
-[assembly: System.Reflection.AssemblyVersion("3.2.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.6.0.0")]
 
 namespace MusicMachineMenu
 {
     static class Program
     {
-        public const string Version = "3.2";
+        public const string Version = "3.6";
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
         [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr w);
         [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr w, int how);
@@ -814,7 +814,7 @@ namespace MusicMachineMenu
                 { "Drums", "4 pads: crash, hat, high tom, low tom" }, { "Bass", "3 fret buttons + strum (8 chords)" },
                 { "GLOCK", "3 moles: shine a light on a mole" }, { "Theremin", "move your hand over the sensor" },
                 { "Piano", "7 chord buttons" }, { "Viola", "3 buttons (low, mid, high) + bow" }, { "Violin", "4 strings" },
-                { "Shaker", "shake it, or hold the button" }, { "Guitar", "strum along" } };
+                { "Shaker", "shake it, or hold the button" }, { "Guitar", "press low, mid or high, or strum" } };
             for (int i = 0; i < band.GetLength(0); i++) right.Children.Add(Bullet(band[i, 0], band[i, 1], 110, Theme.Lanes[i]));
             right.Children.Add(Heading("SOMETHING WRONG?", Theme.Lanes[0]));
             right.Children.Add(Bullet("•", "Slow or choppy: plug the laptop in, and turn Glow off in SETTINGS > DISPLAY.", 22));

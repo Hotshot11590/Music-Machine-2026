@@ -1,4 +1,4 @@
-MUSIC MACHINE - running it on a laptop  (v3.2)
+MUSIC MACHINE - running it on a laptop  (v3.6)
 ===================================================
 Made by IXD Cohort 10
 
