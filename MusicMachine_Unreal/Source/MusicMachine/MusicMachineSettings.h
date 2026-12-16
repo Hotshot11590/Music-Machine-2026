@@ -82,9 +82,10 @@ public:
 	/**
 	 * Play a sound for hits from boards that send over Wi-Fi with no laptop sketch running (and for the
 	 * 1-9 test keys). When a student's Processing sketch is running, the sketch makes the sound instead.
+	 * Off: the song plays every part, so the hits would double it. Turn on together with bMuteConnectedParts.
 	 */
 	UPROPERTY(Config, EditAnywhere, Category = "Sound")
-	bool bPlayHitSounds = true;
+	bool bPlayHitSounds = false;
 
 	UPROPERTY(Config, EditAnywhere, Category = "Sound", meta = (ClampMin = "0", ClampMax = "2"))
 	float HitSoundVolume = 0.9f;
@@ -94,7 +95,7 @@ public:
 	 * music, so what they play IS the part (instead of doubling it). Drums only lose the pad sounds.
 	 */
 	UPROPERTY(Config, EditAnywhere, Category = "Sound")
-	bool bMuteConnectedParts = true;
+	bool bMuteConnectedParts = false;
 
 	/** Drum samples (WAV) for the 4 drum lanes, relative to the Content folder. */
 	UPROPERTY(Config, EditAnywhere, Category = "Sound")

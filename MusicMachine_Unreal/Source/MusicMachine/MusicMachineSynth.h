@@ -23,12 +23,12 @@ public:
 	void LoadSamples(const TArray<FString>& ContentPaths);
 
 	/**
-	 * Starts a note. Instrument picks the sound (drums, bass, lights, ...). Midi[0] is the main note;
+	 * Starts a note. Instrument picks the sound (drums, bass, glock, ...). Midi[0] is the main note;
 	 * piano and guitar also play the rest (the chord). MaxSeconds caps held notes.
 	 */
 	void NoteOn(int32 Column, FName Instrument, int32 Lane, TArrayView<const int32> Midi, float Velocity, float MaxSeconds);
 
-	/** Releases held notes (strings, theremin, lights) on that column and lane. Lane -1 = all lanes. */
+	/** Releases held notes (strings, theremin, glock) on that column and lane. Lane -1 = all lanes. */
 	void NoteOff(int32 Column, int32 Lane);
 
 	void SetVolume(float InVolume);

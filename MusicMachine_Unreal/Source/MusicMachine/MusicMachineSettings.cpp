@@ -43,10 +43,10 @@ UMusicMachineSettings::UMusicMachineSettings()
 	Bass.Lanes = { Lane(TEXT("E"), { 28 }), Lane(TEXT("G"), { 31 }), Lane(TEXT("A"), { 33 }), Lane(TEXT("C"), { 36 }),
 		Lane(TEXT("B"), { 35 }), Lane(TEXT("F#"), { 30 }), Lane(TEXT("D"), { 38 }), Lane(TEXT("E"), { 40 }) };
 
-	// Lights (Fune): 2 light sensors. Low glockenspiel notes on sensor 1, high ones on sensor 2.
-	FMMInstrumentConfig Lights = MakeInstrument(TEXT("lights"), TEXT("Lights"), TEXT("Glockenspiel"), FLinearColor(1.00f, 0.89f, 0.36f));
-	Lights.Lanes = { Lane(TEXT("1"), { 0 }), Lane(TEXT("2"), { 100 }) };
-	Lights.bChordTopNote = true;
+	// Glock (Fune): three moles with a light sensor each. Low, middle and high glockenspiel notes.
+	FMMInstrumentConfig Glock = MakeInstrument(TEXT("glock"), TEXT("GLOCK"), TEXT("Glockenspiel"), FLinearColor(1.00f, 0.89f, 0.36f));
+	Glock.Lanes = { Lane(TEXT("Mole 1"), { 0 }), Lane(TEXT("Mole 2"), { 98 }), Lane(TEXT("Mole 3"), { 103 }) };
+	Glock.bChordTopNote = true;
 
 	// Theremin (Gates): one button, pitch from the hand.
 	FMMInstrumentConfig Theremin = MakeInstrument(TEXT("theremin"), TEXT("Theremin"), TEXT("Ondes Martenot"), FLinearColor(0.36f, 0.88f, 0.54f));
@@ -58,8 +58,9 @@ UMusicMachineSettings::UMusicMachineSettings()
 	Piano.Lanes = { Lane(TEXT("D"), { 62 }), Lane(TEXT("E"), { 64 }), Lane(TEXT("F#"), { 66 }), Lane(TEXT("G"), { 67 }),
 		Lane(TEXT("A"), { 57 }), Lane(TEXT("B"), { 59 }), Lane(TEXT("C#"), { 61 }) };
 
-	// Viola (Lin): any button = the next note of the part.
+	// Viola (Lin): 3 buttons for the low, middle and high notes of the part.
 	FMMInstrumentConfig Viola = MakeInstrument(TEXT("viola"), TEXT("Viola"), TEXT("Violas"), FLinearColor(0.55f, 0.45f, 1.00f));
+	Viola.Lanes = { Lane(TEXT("Low"), { 0 }), Lane(TEXT("Mid"), { 60 }), Lane(TEXT("High"), { 66 }) };
 	Viola.bChordTopNote = true;
 
 	// Violin (Salazar): 4 string buttons. A note goes on the string it would be played on.
@@ -72,8 +73,9 @@ UMusicMachineSettings::UMusicMachineSettings()
 	Shaker.LaneMatch = EMMLaneMatch::Exact;
 	Shaker.Lanes = { Lane(TEXT("Shake"), { 54 }), Lane(TEXT("Hold"), { 82 }) };
 
-	FMMInstrumentConfig Guitar = MakeInstrument(TEXT("player9"), TEXT("Guitar"), TEXT("Electric Guitar"), FLinearColor(0.60f, 0.95f, 0.95f));
+	// Guitar: the classical part plays through the song; the electric one only comes in after 4:00.
+	FMMInstrumentConfig Guitar = MakeInstrument(TEXT("player9"), TEXT("Guitar"), TEXT("Classical Guitar"), FLinearColor(0.60f, 0.95f, 0.95f));
 	Guitar.bChordTopNote = true;
 
-	Instruments = { Drums, Bass, Lights, Theremin, Piano, Viola, Violin, Shaker, Guitar };
+	Instruments = { Drums, Bass, Glock, Theremin, Piano, Viola, Violin, Shaker, Guitar };
 }

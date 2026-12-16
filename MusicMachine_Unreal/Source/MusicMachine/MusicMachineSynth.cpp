@@ -160,7 +160,7 @@ TArray<UMusicMachineSynth::FNote> UMusicMachineSynth::BuildNotes(int32 Column, F
 		Base.MaxT = 4.f;
 	}
 	else if (Id == TEXT("bass"))     { Base.Kind = EKind::Bass;     Base.Gain = 0.85f; Base.MaxT = FMath::Max(MaxSeconds, 1.2f); Base.Send = 0.06f; Base.ReleaseTau = 0.06f; }
-	else if (Id == TEXT("lights"))   { Base.Kind = EKind::Bell;     Base.Gain = 0.30f; Base.MaxT = FMath::Max(MaxSeconds, 2.5f); Base.Send = 0.35f; Base.ReleaseTau = 0.6f; bFoldHigh = true; }
+	else if (Id == TEXT("glock"))    { Base.Kind = EKind::Bell;     Base.Gain = 0.30f; Base.MaxT = FMath::Max(MaxSeconds, 2.5f); Base.Send = 0.35f; Base.ReleaseTau = 0.6f; bFoldHigh = true; }
 	else if (Id == TEXT("theremin")) { Base.Kind = EKind::Theremin; Base.Gain = 0.26f; Base.Send = 0.30f; Base.ReleaseTau = 0.15f; Base.bGlide = true; }
 	else if (Id == TEXT("piano"))    { Base.Kind = EKind::Piano;    Base.Gain = 0.36f; Base.MaxT = FMath::Max(MaxSeconds, 3.f); Base.Send = 0.25f; Base.ReleaseTau = 0.3f; MaxNotes = 5; }
 	else if (Id == TEXT("viola") || Id == TEXT("violin"))
@@ -543,7 +543,7 @@ void UMusicMachineSynth::RenderTestFile(const FString& Path)
 	const TArray<FTest> Tests = {
 		{ TEXT("drums"), 0, 0, { 49 }, 0.f }, { TEXT("drums"), 0, 1, { 46 }, 0.f }, { TEXT("drums"), 0, 2, { 50 }, 0.f }, { TEXT("drums"), 0, 3, { 45 }, 0.f },
 		{ TEXT("bass"), 1, 0, { 28 }, 0.6f }, { TEXT("bass"), 1, 5, { 30 }, 0.6f }, { TEXT("bass"), 1, 2, { 33 }, 0.6f },
-		{ TEXT("lights"), 2, 0, { 93 }, 1.0f }, { TEXT("lights"), 2, 1, { 105 }, 1.0f },
+		{ TEXT("glock"), 2, 0, { 93 }, 1.0f }, { TEXT("glock"), 2, 2, { 105 }, 1.0f },
 		{ TEXT("theremin"), 3, 0, { 74 }, 0.5f }, { TEXT("theremin"), 3, 0, { 77 }, 0.5f }, { TEXT("theremin"), 3, 0, { 81 }, 0.8f },
 		{ TEXT("piano"), 4, 0, { 50, 62, 66, 69 }, 1.2f }, { TEXT("piano"), 4, 3, { 55, 67, 71, 74 }, 1.2f },
 		{ TEXT("viola"), 5, 0, { 57 }, 0.5f }, { TEXT("viola"), 5, 0, { 60 }, 0.8f },
