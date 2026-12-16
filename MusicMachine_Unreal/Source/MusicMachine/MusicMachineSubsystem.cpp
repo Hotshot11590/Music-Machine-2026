@@ -299,6 +299,15 @@ int32 UMusicMachineSubsystem::FindColumn(FName Instrument) const
 			return i;
 		}
 	}
+	// The name on the screen works too: a board that calls itself GUITAR is player9.
+	const FString Name = Instrument.ToString();
+	for (int32 i = 0; i < Instruments.Num(); ++i)
+	{
+		if (Instruments[i].Label.Equals(Name, ESearchCase::IgnoreCase))
+		{
+			return i;
+		}
+	}
 	return INDEX_NONE;
 }
 

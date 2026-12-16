@@ -1,7 +1,7 @@
 The full Music Machine game for Windows, ready to play and practice. **Made by IXD Cohort 10.**
 
 ### Get it
-1. Download **MusicMachine_v3.7_Windows.zip** below (377 MB).
+1. Download **MusicMachine_v3.8_Windows.zip** below (377 MB).
 2. Right-click it > **Extract All**. It won't run from inside the zip.
 3. Open the **Music Machine** folder and double-click **Music Machine**.
 
@@ -14,6 +14,9 @@ You need a 64-bit Windows 10 or 11 laptop. Nothing to install.
 - **PLAY**: with the boards. Only **one** laptop in the room should press PLAY. Everyone else can use PRACTICE.
 
 Press **SPACE** to start the song, **Esc** for the game menu and **F11** for full screen.
+
+### New in v3.8
+- A board can use the instrument's name on the screen as its ID, so a guitar board that calls itself GUITAR connects too
 
 ### New in v3.7
 - Player names: the theremin shows its player, and the new guitar board code shows Marcus Gates
