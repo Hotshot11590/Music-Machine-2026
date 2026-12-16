@@ -29,13 +29,13 @@ using System.Windows.Threading;
 [assembly: System.Reflection.AssemblyProduct("Music Machine")]
 [assembly: System.Reflection.AssemblyCompany("IXD Cohort 10")]
 [assembly: System.Reflection.AssemblyCopyright("Made by IXD Cohort 10")]
-[assembly: System.Reflection.AssemblyVersion("3.6.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.7.0.0")]
 
 namespace MusicMachineMenu
 {
     static class Program
     {
-        public const string Version = "3.6";
+        public const string Version = "3.7";
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
         [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr w);
         [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr w, int how);

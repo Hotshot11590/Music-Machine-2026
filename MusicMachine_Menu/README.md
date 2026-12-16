@@ -1,4 +1,4 @@
-# Music Machine start menu (v3.6)
+# Music Machine start menu (v3.7)
 
 **Just want to play or practice?** Download the zip from [Releases](https://github.com/Hotshot11590/Music-Machine-2026/releases),
 extract it, and open `Music Machine`. It has the whole game in it.
@@ -12,6 +12,11 @@ one with `MusicMachine.exe` in it), copy everything here into it, keeping the fo
   not signed, so antivirus may ask about it. The game also works without it.
 - `Setup/Menu`, `Setup/Smooth`: the source code of both. `Setup/Release` makes the zip. Each has a script to build it
   (needs Visual Studio 2022).
+
+New in v3.7
+
+- The theremin shows its player's name (`Player` in `Setup/InstrumentLanes.ini`), and the band list shows just the names.
+- The guitar board shows its player's name with `MusicMachineBoard_guitar_v4` (not tried on the real board yet).
 
 New in v3.6
 

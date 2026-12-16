@@ -877,6 +877,7 @@ void UMusicMachineSubsystem::Tick(float DeltaTime)
 	}
 	for (int32 Column = 0; Column < States.Num(); ++Column)
 	{
+		if (IsAuto(Column) && States[Column].PlayerName.IsEmpty()) States[Column].PlayerName = UMusicMachineSettings::Get()->Instruments[Column].Player;
 		const bool bOnline = HasPerson(Column);
 		if (bOnline == WasOnline[Column]) continue;
 		WasOnline[Column] = bOnline;

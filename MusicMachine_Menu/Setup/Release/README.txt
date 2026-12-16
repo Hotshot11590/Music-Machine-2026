@@ -1,4 +1,4 @@
-MUSIC MACHINE  v3.6
+MUSIC MACHINE  v3.7
 Made by IXD Cohort 10
 =====================================================
 

@@ -1,7 +1,7 @@
 The full Music Machine game for Windows, ready to play and practice. **Made by IXD Cohort 10.**
 
 ### Get it
-1. Download **MusicMachine_v3.6_Windows.zip** below (377 MB).
+1. Download **MusicMachine_v3.7_Windows.zip** below (377 MB).
 2. Right-click it > **Extract All**. It won't run from inside the zip.
 3. Open the **Music Machine** folder and double-click **Music Machine**.
 
@@ -15,6 +15,10 @@ You need a 64-bit Windows 10 or 11 laptop. Nothing to install.
 
 Press **SPACE** to start the song, **Esc** for the game menu and **F11** for full screen.
 
+### New in v3.7
+- Player names: the theremin shows its player, and the new guitar board code shows Marcus Gates
+- The band list shows just the names
+
 ### New since v3.0
 - **Clearer music**: every instrument plays with its right sound, parts that went missing are back, and the volumes are balanced
 - **Held notes work** on every instrument that has them, and letting go early costs part of the credit
@@ -23,6 +27,6 @@ Press **SPACE** to start the song, **Esc** for the game menu and **F11** for ful
 - The bass needs the right frets held
 - New game screens and steadier keyboard practice
 
-**Guitar board:** it needs the new `MusicMachineBoard_guitar_v3` code to play all 3 lanes. With the old code it only plays Low. The new code has not been tried on the real board yet.
+**Guitar board:** it needs the new `MusicMachineBoard_guitar_v4` code to play all 3 lanes. With the old code it only plays Low. The new code has not been tried on the real board yet.
 
 Slow or choppy? Plug the laptop in and turn **Glow** off in SETTINGS > DISPLAY.

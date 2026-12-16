@@ -49,9 +49,10 @@ UMusicMachineSettings::UMusicMachineSettings()
 	Glock.Lanes = { Lane(TEXT("Mole 1"), { 0 }), Lane(TEXT("Mole 2"), { 98 }), Lane(TEXT("Mole 3"), { 103 }) };
 	Glock.bChordTopNote = true;
 
-	// Theremin (Gates): one button, pitch from the hand.
+	// Theremin: one button, pitch from the hand.
 	FMMInstrumentConfig Theremin = MakeInstrument(TEXT("theremin"), TEXT("Theremin"), TEXT("Ondes Martenot"), FLinearColor(0.36f, 0.88f, 0.54f));
 	Theremin.bChordTopNote = true;
+	Theremin.Player = TEXT("Ian Pagel");
 
 	// Piano (Groves): 7 chord buttons, each named by its chord.
 	FMMInstrumentConfig Piano = MakeInstrument(TEXT("piano"), TEXT("Piano"), TEXT("Grand Piano"), FLinearColor(0.36f, 0.78f, 1.00f));

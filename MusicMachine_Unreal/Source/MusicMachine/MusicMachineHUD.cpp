@@ -817,9 +817,9 @@ void AMusicMachineHUD::DrawBandList(UMusicMachineSubsystem& MM, float X, float Y
 		FString Who = bOnline ? (St.PlayerName.IsEmpty() ? FString(TEXT("connected")) : St.PlayerName) : FString(TEXT("waiting for player"));
 		if (bOnline)
 		{
-			// How it's connected: the board itself on Wi-Fi, a laptop sketch, or both.
+			// A laptop sketch is mentioned. A board on Wi-Fi is the normal way, so it only shows the name.
 			const bool bBoard = St.IsBoardOnline(Now), bSketch = St.IsSketchOnline(Now);
-			Who += bBoard && bSketch ? TEXT("  - Wi-Fi + laptop") : bBoard ? TEXT("  - Wi-Fi") : bSketch ? TEXT("  - laptop") : TEXT("");
+			Who += bBoard && bSketch ? TEXT("  - Wi-Fi + laptop") : bBoard ? TEXT("") : bSketch ? TEXT("  - laptop") : TEXT("");
 			if (MM.IsPartMuted(c)) Who += TEXT("  - plays the part");
 		}
 		Text(Who, X + 16.f, RY + 22.f, FitText(Who, 11.f, 8.f, W - 46.f, false), bOnline ? FMath::Lerp(Dim, White, 0.4f) : Dim * 0.75f, EAlign::Left, false, 0.f, 0.f);

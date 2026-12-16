@@ -54,6 +54,10 @@ struct FMMInstrumentConfig
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Music Machine")
 	FString Label;
 
+	/** The player's name, for when no board or sketch has sent one. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Music Machine")
+	FString Player;
+
 	/**
 	 * Which MIDI track this instrument plays: a track number (0, 1, 2 ...) or part of the track's name
 	 * (e.g. "Bass"). Leave empty on every instrument to hand out the MIDI's tracks in order.
